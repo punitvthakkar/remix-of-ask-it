@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import {
   FileText,
   Calendar,
-  ChevronRight,
   Search,
   Download,
   Eye,
@@ -13,13 +12,7 @@ import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Accordion,
   AccordionContent,
@@ -27,6 +20,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { DocumentViewer } from "@/components/shared/DocumentViewer";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { EVENT_TYPE_LABELS, type Event, type EventMaterial } from "@/types/database";
@@ -36,9 +30,9 @@ interface EventWithMaterials extends Event {
 }
 
 export function MaterialsPage() {
-  const navigate = useNavigate();
   const { profile } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedDocument, setSelectedDocument] = useState<EventMaterial | null>(null);
 
   const { data: events, isLoading } = useQuery({
     queryKey: ["events-with-materials", profile?.organization_id],
@@ -166,7 +160,11 @@ export function MaterialsPage() {
                 {event.materials.length > 0 ? (
                   <div className="space-y-2 py-2">
                     {event.materials.map((material) => (
-                      <Card key={material.id}>
+                      <Card 
+                        key={material.id} 
+                        className="cursor-pointer hover:shadow-md transition-shadow"
+                        onClick={() => setSelectedDocument(material)}
+                      >
                         <CardContent className="flex items-center justify-between p-4">
                           <div className="flex items-center gap-3">
                             <FileText className="h-6 w-6 text-muted-foreground" />
@@ -184,7 +182,20 @@ export function MaterialsPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => downloadMaterial(material)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedDocument(material);
+                              }}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadMaterial(material);
+                              }}
                             >
                               <Download className="h-4 w-4" />
                             </Button>
@@ -203,6 +214,13 @@ export function MaterialsPage() {
           ))}
         </Accordion>
       )}
+
+      <DocumentViewer
+        open={!!selectedDocument}
+        onOpenChange={(open) => !open && setSelectedDocument(null)}
+        document={selectedDocument}
+        bucket="decks"
+      />
     </div>
   );
 }
