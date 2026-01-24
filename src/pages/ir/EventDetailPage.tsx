@@ -13,7 +13,6 @@ import {
   Plus,
   Loader2,
   Trash2,
-  Eye,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -23,6 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -37,7 +37,6 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { QuestionCard } from "@/components/shared/QuestionCard";
-import { DocumentViewer } from "@/components/shared/DocumentViewer";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { EVENT_TYPE_LABELS, type Event, type EventMaterial, type EventQuestion } from "@/types/database";
@@ -48,7 +47,6 @@ export function EventDetailPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [isUploading, setIsUploading] = useState(false);
-  const [selectedDocument, setSelectedDocument] = useState<EventMaterial | null>(null);
 
   const { data: event, isLoading } = useQuery({
     queryKey: ["event", id],
@@ -273,11 +271,7 @@ export function EventDetailPage() {
           {materials?.length ? (
             <div className="space-y-2">
               {materials.map((material) => (
-                <Card 
-                  key={material.id}
-                  className="cursor-pointer hover:shadow-md transition-shadow"
-                  onClick={() => setSelectedDocument(material)}
-                >
+                <Card key={material.id}>
                   <CardContent className="flex items-center justify-between p-4">
                     <div className="flex items-center gap-3">
                       <FileText className="h-8 w-8 text-muted-foreground" />
@@ -291,45 +285,29 @@ export function EventDetailPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Button 
-                        variant="outline" 
-                        size="icon"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedDocument(material);
-                        }}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </Button>
-                      <Dialog>
-                        <DialogTrigger asChild>
-                          <Button 
-                            variant="ghost" 
-                            size="icon"
-                            onClick={(e) => e.stopPropagation()}
+                    <Dialog>
+                      <DialogTrigger asChild>
+                        <Button variant="ghost" size="icon">
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Delete material?</DialogTitle>
+                          <DialogDescription>
+                            This will permanently delete "{material.name}".
+                          </DialogDescription>
+                        </DialogHeader>
+                        <DialogFooter>
+                          <Button
+                            variant="destructive"
+                            onClick={() => deleteMaterial.mutate(material.id)}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            Delete
                           </Button>
-                        </DialogTrigger>
-                        <DialogContent onClick={(e) => e.stopPropagation()}>
-                          <DialogHeader>
-                            <DialogTitle>Delete material?</DialogTitle>
-                            <DialogDescription>
-                              This will permanently delete "{material.name}".
-                            </DialogDescription>
-                          </DialogHeader>
-                          <DialogFooter>
-                            <Button
-                              variant="destructive"
-                              onClick={() => deleteMaterial.mutate(material.id)}
-                            >
-                              Delete
-                            </Button>
-                          </DialogFooter>
-                        </DialogContent>
-                      </Dialog>
-                    </div>
+                        </DialogFooter>
+                      </DialogContent>
+                    </Dialog>
                   </CardContent>
                 </Card>
               ))}
@@ -387,13 +365,6 @@ export function EventDetailPage() {
           />
         </TabsContent>
       </Tabs>
-
-      <DocumentViewer
-        open={!!selectedDocument}
-        onOpenChange={(open) => !open && setSelectedDocument(null)}
-        document={selectedDocument}
-        bucket="decks"
-      />
     </div>
   );
 }

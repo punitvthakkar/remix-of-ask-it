@@ -22,14 +22,14 @@ export function LoginPage() {
   // Redirect if already logged in
   useEffect(() => {
     // Wait for auth loading to complete
-    if (authLoading) return;
+    if (authLoading || !user) return;
     
-    // No user, stay on login page
-    if (!user) return;
-    
-    // Wait for profile to be loaded (but not indefinitely)
-    // profile being undefined means still loading, null means no profile found
-    if (profile === undefined) return;
+    // Also wait for profile to be loaded before making redirect decision
+    // This prevents race conditions where roles haven't loaded yet
+    if (profile === null && roles.length === 0) {
+      // Still loading profile/roles, wait a bit
+      return;
+    }
 
     const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
     
@@ -39,8 +39,8 @@ export function LoginPage() {
       navigate('/ir', { replace: true });
     } else if (roles.includes('executive')) {
       navigate('/exec', { replace: true });
-    } else if (profile?.organization_id) {
-      // User has org - go to IR dashboard
+    } else if (profile?.organization_id && roles.length === 0) {
+      // User has org but no roles - unusual state, go to IR dashboard
       navigate('/ir', { replace: true });
     } else {
       // New users without organization go to onboarding
