@@ -91,6 +91,39 @@ export function PracticeSessionPage() {
     enabled: !!profile?.organization_id,
   });
 
+  // Generate initial question from AI if no database questions exist
+  const generateInitialQuestion = async () => {
+    if (!persona || !sessionId) return;
+    
+    setIsLoading(true);
+    try {
+      const response = await supabase.functions.invoke("practice-session", {
+        body: {
+          sessionId,
+          personaId,
+          action: "start",
+          personaTraits: persona.traits,
+        },
+      });
+
+      if (response.error) throw new Error(response.error.message);
+
+      const { initialQuestion } = response.data;
+      if (initialQuestion) {
+        setMessages([{ role: "assistant", content: initialQuestion }]);
+        setQuestionCount(1);
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error starting session",
+        description: error.message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Create session on mount
   useEffect(() => {
     const createSession = async () => {
@@ -124,17 +157,23 @@ export function PracticeSessionPage() {
 
   // Start with initial question
   useEffect(() => {
-    if (persona && questions?.length && messages.length === 0) {
-      const initialQuestion = questions[0];
-      setMessages([
-        {
-          role: "assistant",
-          content: initialQuestion.question_text,
-        },
-      ]);
-      setQuestionCount(1);
+    if (persona && messages.length === 0 && sessionId) {
+      if (questions?.length) {
+        // Use database questions if available
+        const initialQuestion = questions[0];
+        setMessages([
+          {
+            role: "assistant",
+            content: initialQuestion.question_text,
+          },
+        ]);
+        setQuestionCount(1);
+      } else {
+        // Generate AI question if no database questions
+        generateInitialQuestion();
+      }
     }
-  }, [persona, questions]);
+  }, [persona, questions, sessionId]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
