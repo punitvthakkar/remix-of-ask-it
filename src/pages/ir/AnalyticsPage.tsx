@@ -162,11 +162,13 @@ export function AnalyticsPage() {
     .sort((a, b) => b.count - a.count)
     .slice(0, 5);
 
-  // Event readiness data
+  // Event readiness data - ensure minimum bar visibility
   const readinessData =
     events?.map((e) => ({
-      event: e.title.length > 15 ? e.title.slice(0, 15) + "..." : e.title,
+      event: e.title.length > 20 ? e.title.slice(0, 20) + "..." : e.title,
       readiness: e.prep_status || 0,
+      // Add a small background value for visual context
+      background: 100,
     })) || [];
 
   // Weekly session data (last 4 weeks)
@@ -297,24 +299,33 @@ export function AnalyticsPage() {
               </CardHeader>
               <CardContent>
                 {readinessData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={250}>
-                    <BarChart data={readinessData} layout="vertical">
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        className="stroke-muted"
-                      />
-                      <XAxis type="number" domain={[0, 100]} />
-                      <YAxis dataKey="event" type="category" width={100} />
-                      <Tooltip />
-                      <Bar
-                        dataKey="readiness"
-                        fill="hsl(var(--primary))"
-                        radius={4}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <div className="space-y-4">
+                    {readinessData.map((item, index) => (
+                      <div key={index} className="space-y-2">
+                        <div className="flex justify-between text-sm">
+                          <span className="font-medium truncate max-w-[200px]">{item.event}</span>
+                          <span className="text-muted-foreground font-semibold">{item.readiness}%</span>
+                        </div>
+                        <div className="h-3 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${Math.max(item.readiness, 2)}%`,
+                              backgroundColor: item.readiness >= 75 
+                                ? 'hsl(var(--chart-2))' 
+                                : item.readiness >= 50 
+                                  ? 'hsl(var(--chart-4))' 
+                                  : item.readiness >= 25 
+                                    ? 'hsl(var(--chart-3))' 
+                                    : 'hsl(var(--chart-1))',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
-                  <div className="flex items-center justify-center h-[250px] text-muted-foreground">
+                  <div className="flex items-center justify-center h-[200px] text-muted-foreground">
                     No upcoming events
                   </div>
                 )}
