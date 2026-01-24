@@ -35,12 +35,12 @@ import {
 import { cn } from '@/lib/utils';
 
 const navItems = [
-  { path: '/ir', label: 'Dashboard', icon: LayoutDashboard, exact: true },
-  { path: '/ir/events', label: 'Events', icon: Calendar },
-  { path: '/ir/library', label: 'Library', icon: Library },
-  { path: '/ir/analytics', label: 'Analytics', icon: BarChart3 },
-  { path: '/ir/team', label: 'Team', icon: Users },
-  { path: '/ir/settings', label: 'Settings', icon: Settings },
+  { path: '/ir', label: 'Dashboard', icon: LayoutDashboard, exact: true, tourId: 'nav-dashboard' },
+  { path: '/ir/events', label: 'Events', icon: Calendar, tourId: 'nav-events' },
+  { path: '/ir/library', label: 'Library', icon: Library, tourId: 'nav-library' },
+  { path: '/ir/analytics', label: 'Analytics', icon: BarChart3, tourId: 'nav-analytics' },
+  { path: '/ir/team', label: 'Team', icon: Users, tourId: 'nav-team' },
+  { path: '/ir/settings', label: 'Settings', icon: Settings, tourId: 'nav-settings' },
 ];
 
 export function IRLayout() {
@@ -83,6 +83,7 @@ export function IRLayout() {
                     <NavLink
                       to={item.path}
                       end={item.exact}
+                      data-tour={item.tourId}
                       className={({ isActive }) =>
                         cn(
                           'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors',
