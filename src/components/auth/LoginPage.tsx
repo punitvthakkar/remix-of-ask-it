@@ -15,27 +15,38 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const { user, roles, isLoading: authLoading } = useAuth();
+  const { user, profile, roles, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   // Redirect if already logged in
   useEffect(() => {
-    if (user && !authLoading) {
-      const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
-      
-      if (from) {
-        navigate(from, { replace: true });
-      } else if (roles.includes('ir_admin') || roles.includes('ir_member')) {
-        navigate('/ir', { replace: true });
-      } else if (roles.includes('executive')) {
-        navigate('/exec', { replace: true });
-      } else {
-        // New users or users without roles go to onboarding
-        navigate('/onboarding', { replace: true });
-      }
+    // Wait for auth loading to complete
+    if (authLoading || !user) return;
+    
+    // Also wait for profile to be loaded before making redirect decision
+    // This prevents race conditions where roles haven't loaded yet
+    if (profile === null && roles.length === 0) {
+      // Still loading profile/roles, wait a bit
+      return;
     }
-  }, [user, roles, authLoading, navigate, location]);
+
+    const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
+    
+    if (from) {
+      navigate(from, { replace: true });
+    } else if (roles.includes('ir_admin') || roles.includes('ir_member')) {
+      navigate('/ir', { replace: true });
+    } else if (roles.includes('executive')) {
+      navigate('/exec', { replace: true });
+    } else if (profile?.organization_id && roles.length === 0) {
+      // User has org but no roles - unusual state, go to IR dashboard
+      navigate('/ir', { replace: true });
+    } else {
+      // New users without organization go to onboarding
+      navigate('/onboarding', { replace: true });
+    }
+  }, [user, profile, roles, authLoading, navigate, location]);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
