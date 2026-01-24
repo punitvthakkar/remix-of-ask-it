@@ -55,8 +55,19 @@ export function OnboardingPage() {
       // Update profile with organization
       const { error: profileError } = await supabase
         .from('profiles')
-        .update({ organization_id: org.id })
-        .eq('user_id', user.id);
+        .upsert(
+          {
+            user_id: user.id,
+            organization_id: org.id,
+            email: user.email ?? '',
+            full_name:
+              (user.user_metadata?.full_name as string | undefined) ??
+              (user.user_metadata?.name as string | undefined) ??
+              null,
+            avatar_url: (user.user_metadata?.avatar_url as string | undefined) ?? null,
+          },
+          { onConflict: 'user_id' }
+        );
 
       if (profileError) throw profileError;
 
