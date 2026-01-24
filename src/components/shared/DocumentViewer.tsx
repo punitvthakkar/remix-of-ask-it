@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ExternalLink, Download } from "lucide-react";
 import {
   Dialog,
@@ -29,31 +29,33 @@ export function DocumentViewer({
   const [loading, setLoading] = useState(false);
 
   // Fetch signed URL when dialog opens
-  const handleOpenChange = async (isOpen: boolean) => {
-    if (isOpen && document) {
+  useEffect(() => {
+    if (open && document) {
       setLoading(true);
-      try {
-        const { data, error } = await supabase.storage
-          .from(bucket)
-          .createSignedUrl(document.file_path, 3600); // 1 hour expiry
-        
-        if (error) {
-          console.error("Error creating signed URL:", error);
+      setSignedUrl(null);
+      
+      supabase.storage
+        .from(bucket)
+        .createSignedUrl(document.file_path, 3600)
+        .then(({ data, error }) => {
+          if (error) {
+            console.error("Error creating signed URL:", error);
+            setSignedUrl(null);
+          } else {
+            setSignedUrl(data?.signedUrl || null);
+          }
+        })
+        .catch((err) => {
+          console.error("Failed to get signed URL:", err);
           setSignedUrl(null);
-        } else {
-          setSignedUrl(data?.signedUrl || null);
-        }
-      } catch (err) {
-        console.error("Failed to get signed URL:", err);
-        setSignedUrl(null);
-      } finally {
-        setLoading(false);
-      }
-    } else {
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    } else if (!open) {
       setSignedUrl(null);
     }
-    onOpenChange(isOpen);
-  };
+  }, [open, document, bucket]);
 
   const isPdf = document?.file_type?.toLowerCase().includes("pdf") ?? 
     document?.name.toLowerCase().endsWith(".pdf");
@@ -79,7 +81,7 @@ export function DocumentViewer({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl h-[90vh] flex flex-col p-0">
         <div className="px-6 py-4 border-b flex-shrink-0">
           <div className="flex items-center justify-between">
