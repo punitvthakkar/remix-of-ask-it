@@ -235,7 +235,7 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "gpt-4.1",
+        model: "gpt-5.2",
         messages: [
           { role: "system", content: SUMMARIZATION_PROMPT },
           { role: "user", content: `Analyze and summarize this document:\n\n${truncatedText}` },
