@@ -6,7 +6,7 @@ import { AppRole, Profile } from '@/types/database';
 interface AuthContextType {
   user: User | null;
   session: Session | null;
-  profile: Profile | null;
+  profile: Profile | null | undefined; // undefined = loading, null = not found
   roles: AppRole[];
   isLoading: boolean;
   isIR: boolean;
@@ -21,7 +21,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -112,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             fetchProfileAndRoles(currentSession.user);
           }, 0);
         } else {
-          setProfile(null);
+          setProfile(null); // No user, so no profile
           setRoles([]);
         }
 
