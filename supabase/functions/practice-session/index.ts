@@ -148,7 +148,7 @@ Output ONLY your question. Nothing else.`;
       model: "openai/gpt-5.2",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.8,
-      max_tokens: 200,
+      max_completion_tokens: 200,
     }),
   });
 

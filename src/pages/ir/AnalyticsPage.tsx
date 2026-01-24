@@ -48,21 +48,27 @@ export function AnalyticsPage() {
     queryFn: async () => {
       if (!orgId) return { sessions: [], responses: [] };
 
-      // Get all practice sessions for users in this org
+      // First get user IDs from profiles in this org
+      const { data: profilesData, error: profilesError } = await supabase
+        .from("profiles")
+        .select("user_id")
+        .eq("organization_id", orgId);
+
+      if (profilesError) throw profilesError;
+      
+      const userIds = profilesData?.map(p => p.user_id) || [];
+      if (userIds.length === 0) return { sessions: [], responses: [] };
+
+      // Get completed sessions for these users
       const { data: sessions, error: sessionsError } = await supabase
         .from("practice_sessions")
-        .select(`
-          *,
-          profile:profiles!practice_sessions_user_id_fkey(organization_id)
-        `)
+        .select("*")
+        .in("user_id", userIds)
         .eq("status", "completed");
 
       if (sessionsError) throw sessionsError;
-
-      // Filter by org (RLS should handle this but double-check)
-      const orgSessions = sessions?.filter(
-        (s: any) => s.profile?.organization_id === orgId
-      ) || [];
+      
+      const orgSessions = sessions || [];
 
       // Get session responses for these sessions
       const sessionIds = orgSessions.map((s) => s.id);
