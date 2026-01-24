@@ -68,7 +68,7 @@ export function ExecHome() {
                 {formatDistanceToNow(new Date(nextEvent.event_date), { addSuffix: true })}
               </div>
             </div>
-            <Button className="w-full" size="lg" onClick={() => navigate('/exec/practice')}>
+            <Button className="w-full" size="lg" onClick={() => navigate(`/exec/practice?event=${nextEvent.id}`)}>
               <Mic className="mr-2 h-5 w-5" />
               Start Practicing
             </Button>
