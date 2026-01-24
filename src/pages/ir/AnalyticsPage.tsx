@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   Card,
   CardContent,
@@ -6,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   BarChart,
   Bar,
@@ -20,29 +24,189 @@ import {
   LineChart,
   Line,
 } from "recharts";
+import { TOPIC_LABELS, TopicCategory } from "@/types/database";
 
-const topicData = [
-  { name: "Guidance", count: 24, color: "hsl(var(--chart-1))" },
-  { name: "Margins", count: 18, color: "hsl(var(--chart-2))" },
-  { name: "Growth", count: 15, color: "hsl(var(--chart-3))" },
-  { name: "Capital", count: 12, color: "hsl(var(--chart-4))" },
-  { name: "ESG", count: 8, color: "hsl(var(--chart-5))" },
-];
-
-const sessionData = [
-  { date: "Week 1", sessions: 4, avgScore: 72 },
-  { date: "Week 2", sessions: 6, avgScore: 75 },
-  { date: "Week 3", sessions: 5, avgScore: 78 },
-  { date: "Week 4", sessions: 8, avgScore: 82 },
-];
-
-const readinessData = [
-  { event: "Q4 Earnings", readiness: 85 },
-  { event: "Investor Day", readiness: 62 },
-  { event: "Board Meeting", readiness: 45 },
+const CHART_COLORS = [
+  "hsl(var(--chart-1))",
+  "hsl(var(--chart-2))",
+  "hsl(var(--chart-3))",
+  "hsl(var(--chart-4))",
+  "hsl(var(--chart-5))",
 ];
 
 export function AnalyticsPage() {
+  const { profile } = useAuth();
+  const orgId = profile?.organization_id;
+
+  // Fetch practice sessions for the organization
+  const { data: sessionsData, isLoading: sessionsLoading } = useQuery({
+    queryKey: ["analytics-sessions", orgId],
+    queryFn: async () => {
+      if (!orgId) return { sessions: [], responses: [] };
+
+      // Get all practice sessions for users in this org
+      const { data: sessions, error: sessionsError } = await supabase
+        .from("practice_sessions")
+        .select(`
+          *,
+          profile:profiles!practice_sessions_user_id_fkey(organization_id)
+        `)
+        .eq("status", "completed");
+
+      if (sessionsError) throw sessionsError;
+
+      // Filter by org (RLS should handle this but double-check)
+      const orgSessions = sessions?.filter(
+        (s: any) => s.profile?.organization_id === orgId
+      ) || [];
+
+      // Get session responses for these sessions
+      const sessionIds = orgSessions.map((s) => s.id);
+      let responses: any[] = [];
+      if (sessionIds.length > 0) {
+        const { data: respData, error: respError } = await supabase
+          .from("session_responses")
+          .select("*")
+          .in("session_id", sessionIds);
+
+        if (!respError) responses = respData || [];
+      }
+
+      return { sessions: orgSessions, responses };
+    },
+    enabled: !!orgId,
+  });
+
+  // Fetch questions for topic distribution
+  const { data: questions, isLoading: questionsLoading } = useQuery({
+    queryKey: ["analytics-questions", orgId],
+    queryFn: async () => {
+      if (!orgId) return [];
+      const { data, error } = await supabase
+        .from("questions")
+        .select("topic")
+        .eq("organization_id", orgId)
+        .eq("is_active", true);
+
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: !!orgId,
+  });
+
+  // Fetch upcoming events for readiness
+  const { data: events, isLoading: eventsLoading } = useQuery({
+    queryKey: ["analytics-events", orgId],
+    queryFn: async () => {
+      if (!orgId) return [];
+      const { data, error } = await supabase
+        .from("events")
+        .select("id, title, prep_status, event_date")
+        .eq("organization_id", orgId)
+        .eq("status", "upcoming")
+        .order("event_date", { ascending: true })
+        .limit(5);
+
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: !!orgId,
+  });
+
+  const isLoading = sessionsLoading || questionsLoading || eventsLoading;
+
+  // Calculate stats
+  const sessions = sessionsData?.sessions || [];
+  const responses = sessionsData?.responses || [];
+
+  const totalSessions = sessions.length;
+  const avgScore =
+    totalSessions > 0
+      ? Math.round(
+          sessions.reduce((acc, s) => acc + (s.overall_score || 0), 0) /
+            totalSessions
+        )
+      : 0;
+  const totalQuestionsPracticed = responses.length;
+  const upcomingEventsCount = events?.length || 0;
+  const avgReadiness =
+    upcomingEventsCount > 0
+      ? Math.round(
+          (events?.reduce((acc, e) => acc + (e.prep_status || 0), 0) || 0) /
+            upcomingEventsCount
+        )
+      : 0;
+
+  // Topic distribution from questions
+  const topicCounts: Record<string, number> = {};
+  questions?.forEach((q) => {
+    topicCounts[q.topic] = (topicCounts[q.topic] || 0) + 1;
+  });
+
+  const topicData = Object.entries(topicCounts)
+    .map(([topic, count], index) => ({
+      name: TOPIC_LABELS[topic as TopicCategory] || topic,
+      count,
+      color: CHART_COLORS[index % CHART_COLORS.length],
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  // Event readiness data
+  const readinessData =
+    events?.map((e) => ({
+      event: e.title.length > 15 ? e.title.slice(0, 15) + "..." : e.title,
+      readiness: e.prep_status || 0,
+    })) || [];
+
+  // Weekly session data (last 4 weeks)
+  const now = new Date();
+  const weeklyData = [];
+  for (let i = 3; i >= 0; i--) {
+    const weekStart = new Date(now);
+    weekStart.setDate(now.getDate() - (i + 1) * 7);
+    const weekEnd = new Date(now);
+    weekEnd.setDate(now.getDate() - i * 7);
+
+    const weekSessions = sessions.filter((s) => {
+      const date = new Date(s.created_at);
+      return date >= weekStart && date < weekEnd;
+    });
+
+    const weekAvgScore =
+      weekSessions.length > 0
+        ? Math.round(
+            weekSessions.reduce((acc, s) => acc + (s.overall_score || 0), 0) /
+              weekSessions.length
+          )
+        : 0;
+
+    weeklyData.push({
+      date: `Week ${4 - i}`,
+      sessions: weekSessions.length,
+      avgScore: weekAvgScore,
+    });
+  }
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
+          <p className="text-muted-foreground">
+            Track preparation progress and performance metrics
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-28" />
+          ))}
+        </div>
+        <Skeleton className="h-96" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -56,37 +220,45 @@ export function AnalyticsPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Total Sessions</CardDescription>
-            <CardTitle className="text-3xl">23</CardTitle>
+            <CardTitle className="text-3xl">{totalSessions}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">+12% from last month</p>
+            <p className="text-xs text-muted-foreground">
+              Completed practice sessions
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Avg. Score</CardDescription>
-            <CardTitle className="text-3xl">78%</CardTitle>
+            <CardTitle className="text-3xl">{avgScore}%</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">+5% improvement</p>
+            <p className="text-xs text-muted-foreground">
+              Across all sessions
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Questions Practiced</CardDescription>
-            <CardTitle className="text-3xl">156</CardTitle>
+            <CardTitle className="text-3xl">{totalQuestionsPracticed}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">Across 4 events</p>
+            <p className="text-xs text-muted-foreground">
+              Total responses recorded
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Avg. Readiness</CardDescription>
-            <CardTitle className="text-3xl">64%</CardTitle>
+            <CardTitle className="text-3xl">{avgReadiness}%</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">3 upcoming events</p>
+            <p className="text-xs text-muted-foreground">
+              {upcomingEventsCount} upcoming event{upcomingEventsCount !== 1 ? "s" : ""}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -108,55 +280,77 @@ export function AnalyticsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={250}>
-                  <BarChart data={readinessData} layout="vertical">
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis type="number" domain={[0, 100]} />
-                    <YAxis dataKey="event" type="category" width={100} />
-                    <Tooltip />
-                    <Bar dataKey="readiness" fill="hsl(var(--primary))" radius={4} />
-                  </BarChart>
-                </ResponsiveContainer>
+                {readinessData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={250}>
+                    <BarChart data={readinessData} layout="vertical">
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        className="stroke-muted"
+                      />
+                      <XAxis type="number" domain={[0, 100]} />
+                      <YAxis dataKey="event" type="category" width={100} />
+                      <Tooltip />
+                      <Bar
+                        dataKey="readiness"
+                        fill="hsl(var(--primary))"
+                        radius={4}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-[250px] text-muted-foreground">
+                    No upcoming events
+                  </div>
+                )}
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
                 <CardTitle>Topic Distribution</CardTitle>
-                <CardDescription>
-                  Questions by topic category
-                </CardDescription>
+                <CardDescription>Questions by topic category</CardDescription>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={250}>
-                  <PieChart>
-                    <Pie
-                      data={topicData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={60}
-                      outerRadius={80}
-                      paddingAngle={5}
-                      dataKey="count"
-                    >
-                      {topicData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
+                {topicData.length > 0 ? (
+                  <>
+                    <ResponsiveContainer width="100%" height={250}>
+                      <PieChart>
+                        <Pie
+                          data={topicData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={60}
+                          outerRadius={80}
+                          paddingAngle={5}
+                          dataKey="count"
+                        >
+                          {topicData.map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="flex flex-wrap justify-center gap-4 mt-4">
+                      {topicData.map((topic) => (
+                        <div
+                          key={topic.name}
+                          className="flex items-center gap-2"
+                        >
+                          <div
+                            className="w-3 h-3 rounded-full"
+                            style={{ backgroundColor: topic.color }}
+                          />
+                          <span className="text-sm">{topic.name}</span>
+                        </div>
                       ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="flex flex-wrap justify-center gap-4 mt-4">
-                  {topicData.map((topic) => (
-                    <div key={topic.name} className="flex items-center gap-2">
-                      <div
-                        className="w-3 h-3 rounded-full"
-                        style={{ backgroundColor: topic.color }}
-                      />
-                      <span className="text-sm">{topic.name}</span>
                     </div>
-                  ))}
-                </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-center h-[250px] text-muted-foreground">
+                    No questions in library
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -171,15 +365,24 @@ export function AnalyticsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={topicData}>
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                  <XAxis dataKey="name" />
-                  <YAxis />
-                  <Tooltip />
-                  <Bar dataKey="count" fill="hsl(var(--primary))" radius={4} />
-                </BarChart>
-              </ResponsiveContainer>
+              {topicData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={topicData}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      className="stroke-muted"
+                    />
+                    <XAxis dataKey="name" />
+                    <YAxis />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="hsl(var(--primary))" radius={4} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex items-center justify-center h-[300px] text-muted-foreground">
+                  Add questions to see topic distribution
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -193,29 +396,40 @@ export function AnalyticsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={sessionData}>
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                  <XAxis dataKey="date" />
-                  <YAxis yAxisId="left" />
-                  <YAxis yAxisId="right" orientation="right" />
-                  <Tooltip />
-                  <Line
-                    yAxisId="left"
-                    type="monotone"
-                    dataKey="sessions"
-                    stroke="hsl(var(--primary))"
-                    strokeWidth={2}
-                  />
-                  <Line
-                    yAxisId="right"
-                    type="monotone"
-                    dataKey="avgScore"
-                    stroke="hsl(var(--chart-2))"
-                    strokeWidth={2}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              {sessions.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <LineChart data={weeklyData}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      className="stroke-muted"
+                    />
+                    <XAxis dataKey="date" />
+                    <YAxis yAxisId="left" />
+                    <YAxis yAxisId="right" orientation="right" />
+                    <Tooltip />
+                    <Line
+                      yAxisId="left"
+                      type="monotone"
+                      dataKey="sessions"
+                      stroke="hsl(var(--primary))"
+                      strokeWidth={2}
+                      name="Sessions"
+                    />
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="avgScore"
+                      stroke="hsl(var(--chart-2))"
+                      strokeWidth={2}
+                      name="Avg Score"
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex items-center justify-center h-[300px] text-muted-foreground">
+                  Complete practice sessions to see trends
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
