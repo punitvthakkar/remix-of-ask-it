@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PersonaCard } from "@/components/shared/PersonaCard";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { TranscriptAnalyzer } from "@/components/personas/TranscriptAnalyzer";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
@@ -14,6 +15,11 @@ import type { Persona } from "@/types/database";
 export function PersonasPage() {
   const { profile } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+  const [analyzerOpen, setAnalyzerOpen] = useState(false);
+  const [selectedPersonaForUpdate, setSelectedPersonaForUpdate] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const { data: personas, isLoading } = useQuery({
     queryKey: ["personas", profile?.organization_id],
@@ -42,6 +48,11 @@ export function PersonasPage() {
       p.name.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
+  const handleUpdateFromTranscript = (persona: Persona) => {
+    setSelectedPersonaForUpdate({ id: persona.id, name: persona.name });
+    setAnalyzerOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
@@ -54,6 +65,16 @@ export function PersonasPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
+        <Button
+          variant="outline"
+          onClick={() => {
+            setSelectedPersonaForUpdate(null);
+            setAnalyzerOpen(true);
+          }}
+        >
+          <Sparkles className="mr-2 h-4 w-4" />
+          From Transcript
+        </Button>
         <Button>
           <Plus className="mr-2 h-4 w-4" />
           Create Persona
@@ -96,24 +117,47 @@ export function PersonasPage() {
           {filterPersonas(customPersonas).length ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filterPersonas(customPersonas).map((persona) => (
-                <PersonaCard key={persona.id} persona={persona} />
+                <PersonaCard
+                  key={persona.id}
+                  persona={persona}
+                  onUpdateFromTranscript={() => handleUpdateFromTranscript(persona)}
+                />
               ))}
             </div>
           ) : (
             <EmptyState
               icon={Plus}
               title="No custom personas"
-              description="Create your own AI investor personas"
+              description="Create your own AI investor personas or extract them from transcripts"
               action={
-                <Button>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create Persona
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedPersonaForUpdate(null);
+                      setAnalyzerOpen(true);
+                    }}
+                  >
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    From Transcript
+                  </Button>
+                  <Button>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create Persona
+                  </Button>
+                </div>
               }
             />
           )}
         </TabsContent>
       </Tabs>
+
+      <TranscriptAnalyzer
+        open={analyzerOpen}
+        onOpenChange={setAnalyzerOpen}
+        existingPersonaId={selectedPersonaForUpdate?.id}
+        existingPersonaName={selectedPersonaForUpdate?.name}
+      />
     </div>
   );
 }
