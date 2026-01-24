@@ -27,6 +27,7 @@ import { PracticeModePage } from "@/pages/exec/PracticeModePage";
 import { PracticeSessionPage } from "@/pages/exec/PracticeSessionPage";
 import { MaterialsPage } from "@/pages/exec/MaterialsPage";
 import { ProgressPage } from "@/pages/exec/ProgressPage";
+import { SessionDetailPage } from "@/pages/exec/SessionDetailPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -81,6 +82,7 @@ const App = () => (
                 <Route path="practice/session" element={<PracticeSessionPage />} />
                 <Route path="materials" element={<MaterialsPage />} />
                 <Route path="progress" element={<ProgressPage />} />
+                <Route path="progress/:sessionId" element={<SessionDetailPage />} />
               </Route>
 
               <Route path="*" element={<NotFound />} />

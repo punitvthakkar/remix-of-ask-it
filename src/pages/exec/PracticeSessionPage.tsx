@@ -310,58 +310,114 @@ export function PracticeSessionPage() {
     }
   };
 
+  // Speech recognition ref for proper lifecycle control
+  const recognitionRef = useRef<any>(null);
+
   const toggleRecording = () => {
     if (isRecording) {
+      // Stop recording
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+      }
       setIsRecording(false);
     } else {
-      setIsRecording(true);
+      // Start recording
       if ("webkitSpeechRecognition" in window || "SpeechRecognition" in window) {
         const SpeechRecognition =
           (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
         const recognition = new SpeechRecognition();
         recognition.continuous = true;
-        recognition.interimResults = true;
+        recognition.interimResults = false; // Only capture final results to prevent overwriting
 
         recognition.onresult = (event: any) => {
-          const transcript = Array.from(event.results)
-            .map((result: any) => result[0])
-            .map((result) => result.transcript)
-            .join("");
-          setInput(transcript);
+          // Get only the latest final result and append it
+          const latestResult = event.results[event.results.length - 1];
+          if (latestResult.isFinal) {
+            const transcript = latestResult[0].transcript.trim();
+            if (transcript) {
+              setInput((prev) => {
+                const separator = prev.trim() ? " " : "";
+                return prev + separator + transcript;
+              });
+            }
+          }
         };
 
-        recognition.onerror = () => {
+        recognition.onerror = (event: any) => {
+          console.error("Speech recognition error:", event.error);
           setIsRecording(false);
-          toast({
-            title: "Voice input error",
-            description: "Could not access microphone",
-            variant: "destructive",
-          });
+          recognitionRef.current = null;
+          if (event.error !== "aborted") {
+            toast({
+              title: "Voice input error",
+              description: "Could not access microphone",
+              variant: "destructive",
+            });
+          }
         };
 
         recognition.onend = () => {
-          setIsRecording(false);
+          // Only update state if we didn't manually stop
+          if (recognitionRef.current) {
+            setIsRecording(false);
+            recognitionRef.current = null;
+          }
         };
 
+        recognitionRef.current = recognition;
         recognition.start();
+        setIsRecording(true);
       } else {
         toast({
           title: "Not supported",
           description: "Voice input is not supported in this browser",
           variant: "destructive",
         });
-        setIsRecording(false);
       }
     }
   };
 
+  // Cleanup recognition on unmount
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
+
   const endSession = async () => {
     if (sessionId) {
+      // Fetch all responses to calculate overall score
+      const { data: responses } = await supabase
+        .from("session_responses")
+        .select("score, created_at")
+        .eq("session_id", sessionId)
+        .not("score", "is", null);
+
+      let overallScore = 0;
+      let durationSeconds = 0;
+
+      if (responses && responses.length > 0) {
+        // Calculate average score
+        const totalScore = responses.reduce((acc, r) => acc + (r.score || 0), 0);
+        overallScore = Math.round(totalScore / responses.length);
+
+        // Calculate duration from first response to now
+        const firstResponseTime = new Date(responses[0].created_at).getTime();
+        const now = Date.now();
+        durationSeconds = Math.round((now - firstResponseTime) / 1000);
+      }
+
       await supabase
         .from("practice_sessions")
         .update({
           status: "completed",
           completed_at: new Date().toISOString(),
+          overall_score: overallScore,
+          duration_seconds: durationSeconds,
         })
         .eq("id", sessionId);
     }

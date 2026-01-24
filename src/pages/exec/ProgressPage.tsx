@@ -67,11 +67,11 @@ export function ProgressPage() {
     enabled: !!user?.id,
   });
 
-  // Fetch session responses with question topics for topic mastery
+  // Fetch session responses with topics for topic mastery (using topic column directly)
   const { data: topicProgress, isLoading: topicLoading } = useQuery({
-    queryKey: ["topic-progress", user?.id, profile?.organization_id],
+    queryKey: ["topic-progress", user?.id],
     queryFn: async () => {
-      if (!user?.id || !profile?.organization_id) return [];
+      if (!user?.id) return [];
 
       // Get all session IDs for this user
       const { data: userSessions, error: sessionsError } = await supabase
@@ -85,24 +85,21 @@ export function ProgressPage() {
       const sessionIds = userSessions?.map((s) => s.id) || [];
       if (sessionIds.length === 0) return [];
 
-      // Get responses with their question topics
+      // Get responses with their topics directly (from AI classification)
       const { data: responses, error: respError } = await supabase
         .from("session_responses")
-        .select(`
-          score,
-          question_id,
-          question:questions(topic)
-        `)
+        .select("score, topic")
         .in("session_id", sessionIds)
-        .not("question_id", "is", null);
+        .not("topic", "is", null)
+        .not("score", "is", null);
 
       if (respError) throw respError;
 
       // Aggregate by topic
       const topicStats: Record<string, { totalScore: number; count: number }> = {};
       
-      responses?.forEach((r: any) => {
-        const topic = r.question?.topic;
+      responses?.forEach((r: { score: number | null; topic: string | null }) => {
+        const topic = r.topic;
         if (topic && r.score !== null) {
           if (!topicStats[topic]) {
             topicStats[topic] = { totalScore: 0, count: 0 };
@@ -121,7 +118,7 @@ export function ProgressPage() {
         }))
         .sort((a, b) => b.practiced - a.practiced) as TopicProgress[];
     },
-    enabled: !!user?.id && !!profile?.organization_id,
+    enabled: !!user?.id,
   });
 
   const isLoading = sessionsLoading || topicLoading;
@@ -307,7 +304,8 @@ export function ProgressPage() {
               {completedSessions.slice(0, 5).map((session) => (
                 <div
                   key={session.id}
-                  className="flex items-center justify-between p-3 rounded-lg border"
+                  onClick={() => navigate(`/exec/progress/${session.id}`)}
+                  className="flex items-center justify-between p-3 rounded-lg border cursor-pointer hover:bg-muted/50 transition-colors"
                 >
                   <div className="flex items-center gap-3">
                     <ProgressRing

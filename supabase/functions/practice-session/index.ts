@@ -340,6 +340,11 @@ Assess this response and prepare your next question. Remember: ONE topic per que
                       type: "number",
                       description: "Score from 0-100 based on response quality",
                     },
+                    topic: {
+                      type: "string",
+                      enum: ["guidance", "margins", "growth", "capital_allocation", "competitive", "regulatory", "esg", "macro", "strategy", "other"],
+                      description: "The primary topic category of the question you asked"
+                    },
                     assessment: {
                       type: "string",
                       description:
@@ -365,7 +370,7 @@ Assess this response and prepare your next question. Remember: ONE topic per que
                         "Your next question. MUST be under 25 words. Focus on ONE specific thing. Sound natural and conversational.",
                     },
                   },
-                  required: ["score", "assessment", "next_question_reasoning", "nextQuestion"],
+                  required: ["score", "topic", "assessment", "next_question_reasoning", "nextQuestion"],
                   additionalProperties: false
                 },
               },
@@ -407,16 +412,18 @@ Assess this response and prepare your next question. Remember: ONE topic per que
 
     console.log("=== AI RESPONSE ===");
     console.log("Score:", result.score);
+    console.log("Topic:", result.topic);
     console.log("Next question:", result.nextQuestion);
     console.log("=== END AI RESPONSE ===");
 
-    // Save response to database with prompts for visibility
+    // Save response to database with prompts and topic for visibility
     if (sessionId) {
       await supabase.from("session_responses").insert({
         session_id: sessionId,
         question_text: questionText,
         response_text: userResponse,
         score: result.score,
+        topic: result.topic || null,
         system_prompt: systemPrompt,
         user_prompt: userPrompt,
         ai_feedback: {
