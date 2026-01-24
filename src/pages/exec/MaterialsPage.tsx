@@ -55,6 +55,15 @@ export function MaterialsPage() {
       if (eventsError) throw eventsError;
 
       const eventIds = eventsData.map((e) => e.id);
+      
+      // Handle empty eventIds - in() with empty array causes issues
+      if (eventIds.length === 0) {
+        return eventsData.map((event) => ({
+          ...event,
+          materials: [],
+        })) as EventWithMaterials[];
+      }
+      
       const { data: materials, error: materialsError } = await supabase
         .from("event_materials")
         .select("*")
@@ -64,7 +73,7 @@ export function MaterialsPage() {
 
       return eventsData.map((event) => ({
         ...event,
-        materials: materials.filter((m) => m.event_id === event.id),
+        materials: (materials || []).filter((m) => m.event_id === event.id),
       })) as EventWithMaterials[];
     },
     enabled: !!profile?.organization_id,
