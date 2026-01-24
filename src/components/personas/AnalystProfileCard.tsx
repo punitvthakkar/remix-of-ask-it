@@ -1,28 +1,24 @@
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { 
   User, 
   Target, 
   Brain, 
-  MessageSquare, 
-  AlertTriangle,
+  MessageSquare,
   Quote,
-  Save,
-  Loader2,
-  RefreshCw
 } from "lucide-react";
 import type { ExtractedAnalystProfile } from "@/types/analyst";
 
 interface AnalystProfileCardProps {
   profile: ExtractedAnalystProfile;
-  onSave: () => void;
-  isSaving: boolean;
+  isSelected: boolean;
+  onToggleSelect: () => void;
   isUpdate?: boolean;
 }
 
-export function AnalystProfileCard({ profile, onSave, isSaving, isUpdate }: AnalystProfileCardProps) {
+export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpdate }: AnalystProfileCardProps) {
   const getRiskColor = (risk: string) => {
     switch (risk.toLowerCase()) {
       case "low": return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
@@ -39,10 +35,20 @@ export function AnalystProfileCard({ profile, onSave, isSaving, isUpdate }: Anal
   };
 
   return (
-    <Card className="overflow-hidden">
+    <Card 
+      className={`overflow-hidden cursor-pointer transition-all ${
+        isSelected ? "ring-2 ring-primary" : "hover:border-primary/50"
+      }`}
+      onClick={onToggleSelect}
+    >
       <CardHeader className="bg-muted/50 pb-3">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
+            <Checkbox
+              checked={isSelected}
+              onCheckedChange={onToggleSelect}
+              onClick={(e) => e.stopPropagation()}
+            />
             <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center">
               <User className="h-5 w-5 text-primary-foreground" />
             </div>
@@ -139,29 +145,6 @@ export function AnalystProfileCard({ profile, onSave, isSaving, isUpdate }: Anal
             </Badge>
           ))}
         </div>
-
-        <Button 
-          className="w-full" 
-          onClick={onSave}
-          disabled={isSaving}
-        >
-          {isSaving ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Saving...
-            </>
-          ) : isUpdate ? (
-            <>
-              <RefreshCw className="mr-2 h-4 w-4" />
-              Update Persona
-            </>
-          ) : (
-            <>
-              <Save className="mr-2 h-4 w-4" />
-              Save as Persona
-            </>
-          )}
-        </Button>
       </CardContent>
     </Card>
   );

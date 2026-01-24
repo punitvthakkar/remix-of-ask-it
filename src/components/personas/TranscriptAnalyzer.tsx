@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { useDropzone } from "react-dropzone";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Upload, FileText, Loader2, Sparkles, AlertCircle } from "lucide-react";
+import { Upload, FileText, Loader2, Sparkles, AlertCircle, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,9 +9,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -24,6 +26,7 @@ interface TranscriptAnalyzerProps {
   onOpenChange: (open: boolean) => void;
   existingPersonaId?: string;
   existingPersonaName?: string;
+  onComplete?: () => void;
 }
 
 export function TranscriptAnalyzer({
@@ -31,6 +34,7 @@ export function TranscriptAnalyzer({
   onOpenChange,
   existingPersonaId,
   existingPersonaName,
+  onComplete,
 }: TranscriptAnalyzerProps) {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -38,6 +42,8 @@ export function TranscriptAnalyzer({
   const [fileName, setFileName] = useState<string | null>(null);
   const [isExtractingPdf, setIsExtractingPdf] = useState(false);
   const [extractedProfiles, setExtractedProfiles] = useState<ExtractedAnalystProfile[]>([]);
+  const [selectedProfiles, setSelectedProfiles] = useState<Set<number>>(new Set());
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
   const analyzeMutation = useMutation({
     mutationFn: async (text: string) => {
@@ -52,6 +58,8 @@ export function TranscriptAnalyzer({
     },
     onSuccess: (profiles) => {
       setExtractedProfiles(profiles);
+      // Auto-select all profiles by default
+      setSelectedProfiles(new Set(profiles.map((_, i) => i)));
       toast.success(`Extracted ${profiles.length} analyst profile(s)`);
     },
     onError: (error) => {
@@ -60,64 +68,99 @@ export function TranscriptAnalyzer({
     },
   });
 
-  const savePersonaMutation = useMutation({
-    mutationFn: async (profileData: ExtractedAnalystProfile) => {
-      // Validate organization_id exists
-      if (!profile?.organization_id) {
-        throw new Error("No organization found. Please complete your profile setup first.");
+  const savePersona = async (profileData: ExtractedAnalystProfile) => {
+    // Validate organization_id exists
+    if (!profile?.organization_id) {
+      throw new Error("No organization found. Please complete your profile setup first.");
+    }
+
+    // Get the current user session for created_by
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error("You must be logged in to save personas.");
+    }
+
+    const personaData = {
+      name: profileData.firm 
+        ? `${profileData.name} (${profileData.firm})`
+        : profileData.name,
+      description: `${profileData.tacticalProfile.impliedThesis}. ${profileData.strategicRecommendation.howToHandle}`,
+      traits: {
+        aggressiveness: profileData.suggestedTraits.aggressiveness,
+        skepticism: profileData.suggestedTraits.skepticism,
+        follow_up_persistence: profileData.suggestedTraits.follow_up_persistence,
+        focus_areas: profileData.suggestedTraits.focus_areas,
+        style: profileData.suggestedTraits.style,
+      },
+      sample_questions: profileData.sampleQuestions || [],
+      organization_id: profile.organization_id,
+      created_by: user.id,
+      is_preset: false,
+      is_active: true,
+    };
+
+    if (existingPersonaId) {
+      // For updates, don't change created_by
+      const { created_by, ...updateData } = personaData;
+      const { error } = await supabase
+        .from("personas")
+        .update(updateData)
+        .eq("id", existingPersonaId);
+      if (error) throw error;
+    } else {
+      const { error } = await supabase
+        .from("personas")
+        .insert(personaData);
+      if (error) throw error;
+    }
+  };
+
+  const handleSaveSelected = async () => {
+    if (selectedProfiles.size === 0) {
+      toast.error("Please select at least one persona to save");
+      return;
+    }
+
+    setIsSavingAll(true);
+    try {
+      const profilesToSave = extractedProfiles.filter((_, i) => selectedProfiles.has(i));
+      
+      for (const profileData of profilesToSave) {
+        await savePersona(profileData);
       }
 
-      // Get the current user session for created_by
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        throw new Error("You must be logged in to save personas.");
-      }
-
-      const personaData = {
-        name: profileData.firm 
-          ? `${profileData.name} (${profileData.firm})`
-          : profileData.name,
-        description: `${profileData.tacticalProfile.impliedThesis}. ${profileData.strategicRecommendation.howToHandle}`,
-        traits: {
-          aggressiveness: profileData.suggestedTraits.aggressiveness,
-          skepticism: profileData.suggestedTraits.skepticism,
-          follow_up_persistence: profileData.suggestedTraits.follow_up_persistence,
-          focus_areas: profileData.suggestedTraits.focus_areas,
-          style: profileData.suggestedTraits.style,
-        },
-        sample_questions: profileData.sampleQuestions || [],
-        organization_id: profile.organization_id,
-        created_by: user.id,
-        is_preset: false,
-        is_active: true,
-      };
-
-      if (existingPersonaId) {
-        // For updates, don't change created_by
-        const { created_by, ...updateData } = personaData;
-        const { error } = await supabase
-          .from("personas")
-          .update(updateData)
-          .eq("id", existingPersonaId);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from("personas")
-          .insert(personaData);
-        if (error) throw error;
-      }
-    },
-    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["personas"] });
-      toast.success(existingPersonaId ? "Persona updated!" : "Persona created!");
+      toast.success(`Saved ${profilesToSave.length} persona(s)!`);
       onOpenChange(false);
       resetState();
-    },
-    onError: (error) => {
+      onComplete?.();
+    } catch (error) {
       console.error("Save error:", error);
-      toast.error(error instanceof Error ? error.message : "Failed to save persona");
-    },
-  });
+      toast.error(error instanceof Error ? error.message : "Failed to save personas");
+    } finally {
+      setIsSavingAll(false);
+    }
+  };
+
+  const toggleProfile = (index: number) => {
+    setSelectedProfiles(prev => {
+      const next = new Set(prev);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    if (selectedProfiles.size === extractedProfiles.length) {
+      setSelectedProfiles(new Set());
+    } else {
+      setSelectedProfiles(new Set(extractedProfiles.map((_, i) => i)));
+    }
+  };
 
   const onDrop = useCallback(async (acceptedFiles: File[]) => {
     const file = acceptedFiles[0];
@@ -161,6 +204,7 @@ export function TranscriptAnalyzer({
     setTranscriptText("");
     setFileName(null);
     setExtractedProfiles([]);
+    setSelectedProfiles(new Set());
   };
 
   const handleAnalyze = () => {
@@ -176,7 +220,7 @@ export function TranscriptAnalyzer({
       if (!isOpen) resetState();
       onOpenChange(isOpen);
     }}>
-      <DialogContent className="max-w-4xl max-h-[90vh]">
+      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
@@ -190,7 +234,7 @@ export function TranscriptAnalyzer({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[70vh] pr-4">
+        <ScrollArea className="flex-1 max-h-[60vh] pr-4">
           {extractedProfiles.length === 0 ? (
             <div className="space-y-4">
               {/* Dropzone */}
@@ -281,21 +325,29 @@ export function TranscriptAnalyzer({
           ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <p className="text-sm text-muted-foreground">
-                  Found {extractedProfiles.length} analyst profile(s). Click to save as persona.
-                </p>
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    checked={selectedProfiles.size === extractedProfiles.length}
+                    onCheckedChange={toggleAll}
+                    id="select-all"
+                  />
+                  <label htmlFor="select-all" className="text-sm text-muted-foreground cursor-pointer">
+                    {selectedProfiles.size === extractedProfiles.length ? "Deselect all" : "Select all"} 
+                    ({selectedProfiles.size} of {extractedProfiles.length} selected)
+                  </label>
+                </div>
                 <Button variant="outline" size="sm" onClick={resetState}>
                   Analyze Another
                 </Button>
               </div>
 
               <div className="grid gap-4">
-                {extractedProfiles.map((profile, index) => (
+                {extractedProfiles.map((extractedProfile, index) => (
                   <AnalystProfileCard
                     key={index}
-                    profile={profile}
-                    onSave={() => savePersonaMutation.mutate(profile)}
-                    isSaving={savePersonaMutation.isPending}
+                    profile={extractedProfile}
+                    isSelected={selectedProfiles.has(index)}
+                    onToggleSelect={() => toggleProfile(index)}
                     isUpdate={!!existingPersonaId}
                   />
                 ))}
@@ -303,6 +355,30 @@ export function TranscriptAnalyzer({
             </div>
           )}
         </ScrollArea>
+
+        {extractedProfiles.length > 0 && (
+          <DialogFooter className="border-t pt-4 mt-4">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button 
+              onClick={handleSaveSelected}
+              disabled={selectedProfiles.size === 0 || isSavingAll}
+            >
+              {isSavingAll ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <Check className="mr-2 h-4 w-4" />
+                  Save {selectedProfiles.size} Persona{selectedProfiles.size !== 1 ? 's' : ''}
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
