@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PersonaCard } from "@/components/shared/PersonaCard";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TranscriptAnalyzer } from "@/components/personas/TranscriptAnalyzer";
+import { PersonaDetailDialog } from "@/components/personas/PersonaDetailDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
@@ -20,6 +21,8 @@ export function PersonasPage() {
     id: string;
     name: string;
   } | null>(null);
+  const [selectedPersona, setSelectedPersona] = useState<Persona | null>(null);
+  const [detailDialogOpen, setDetailDialogOpen] = useState(false);
 
   const { data: personas, isLoading } = useQuery({
     queryKey: ["personas", profile?.organization_id],
@@ -51,6 +54,11 @@ export function PersonasPage() {
   const handleUpdateFromTranscript = (persona: Persona) => {
     setSelectedPersonaForUpdate({ id: persona.id, name: persona.name });
     setAnalyzerOpen(true);
+  };
+
+  const handlePersonaClick = (persona: Persona) => {
+    setSelectedPersona(persona);
+    setDetailDialogOpen(true);
   };
 
   return (
@@ -101,7 +109,11 @@ export function PersonasPage() {
           ) : filterPersonas(presetPersonas).length ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filterPersonas(presetPersonas).map((persona) => (
-                <PersonaCard key={persona.id} persona={persona} />
+                <PersonaCard 
+                  key={persona.id} 
+                  persona={persona} 
+                  onClick={() => handlePersonaClick(persona)}
+                />
               ))}
             </div>
           ) : (
@@ -120,6 +132,7 @@ export function PersonasPage() {
                 <PersonaCard
                   key={persona.id}
                   persona={persona}
+                  onClick={() => handlePersonaClick(persona)}
                   onUpdateFromTranscript={() => handleUpdateFromTranscript(persona)}
                 />
               ))}
@@ -157,6 +170,12 @@ export function PersonasPage() {
         onOpenChange={setAnalyzerOpen}
         existingPersonaId={selectedPersonaForUpdate?.id}
         existingPersonaName={selectedPersonaForUpdate?.name}
+      />
+
+      <PersonaDetailDialog
+        persona={selectedPersona}
+        open={detailDialogOpen}
+        onOpenChange={setDetailDialogOpen}
       />
     </div>
   );
