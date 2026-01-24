@@ -98,44 +98,35 @@ async function generateInitialQuestion(
   traits: PersonaTraits | undefined,
   sampleQuestions: string[] | undefined,
   documentContext: string | undefined
-): Promise<{ question: string; prompt: string }> {
+): Promise<{ question: string; prompt: string; reasoning?: string }> {
   const characterDescription = buildPersonaCharacter(personaName, personaDescription, traits, sampleQuestions);
   
-  let prompt = `${characterDescription}
+  // Use tool calling with chain-of-thought to ensure well-reasoned questions
+  let systemPrompt = `${characterDescription}
 
 ---
 
-You are on an earnings call with a corporate executive. Generate your opening question.
+You are about to ask your opening question on an earnings call. Think carefully about what you want to probe.`;
 
-RULES:
-- Ask about ONE specific thing only
-- Keep it under 30 words
-- Sound like a real person on a phone call, not a written report
-- Your personality should come through in HOW you ask, not just WHAT you ask`;
+  let userPrompt = "";
 
   // Add document context
   if (documentContext && documentContext.trim()) {
     const truncatedContext = documentContext.slice(0, 12000);
-    prompt += `
-
-COMPANY MATERIALS (their latest investor deck/earnings):
+    userPrompt = `COMPANY MATERIALS (their latest investor deck/earnings):
 ${truncatedContext}
 
-Pick ONE interesting data point, trend, or statement from above to ask about. Reference a specific number or fact.`;
+---
+
+Based on the above materials and your analytical focus, prepare your opening question. Think through your reasoning first.`;
   } else {
-    prompt += `
-
-Ask a general but pointed question about the business that reflects your analytical focus areas.`;
+    userPrompt = `Prepare a pointed opening question that reflects your analytical focus. Think through your reasoning first.`;
   }
-
-  prompt += `
-
-Output ONLY your question. Nothing else.`;
 
   console.log("=== INITIAL QUESTION PROMPT ===");
   console.log("Persona:", personaName);
-  console.log("Prompt length:", prompt.length);
-  console.log("Full prompt:\n", prompt.slice(0, 3000) + (prompt.length > 3000 ? "...[truncated]" : ""));
+  console.log("System prompt length:", systemPrompt.length);
+  console.log("User prompt length:", userPrompt.length);
   console.log("=== END PROMPT ===");
 
   const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
@@ -146,9 +137,45 @@ Output ONLY your question. Nothing else.`;
     },
     body: JSON.stringify({
       model: "openai/gpt-5.2",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.8,
-      max_completion_tokens: 200,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      temperature: 0.7,
+      max_completion_tokens: 500,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "formulate_question",
+            description: "Think through and formulate your opening question for the earnings call",
+            parameters: {
+              type: "object",
+              properties: {
+                core_concern: {
+                  type: "string",
+                  description: "What is the ONE underlying thesis or concern you want to probe? This is your investment-relevant hypothesis. (1-2 sentences)"
+                },
+                data_anchor: {
+                  type: "string",
+                  description: "What specific number, statement, or trend from the materials will you reference? If no materials, what metric will you ask about?"
+                },
+                why_it_matters: {
+                  type: "string",
+                  description: "Why does this matter for the investment case? What are you trying to validate or challenge? (1 sentence)"
+                },
+                question: {
+                  type: "string",
+                  description: "Your actual question. MUST be under 25 words. Focus on ONE thing. Sound natural, like you're speaking on a phone call. Your personality should come through."
+                }
+              },
+              required: ["core_concern", "data_anchor", "why_it_matters", "question"],
+              additionalProperties: false
+            }
+          }
+        }
+      ],
+      tool_choice: { type: "function", function: { name: "formulate_question" } }
     }),
   });
 
@@ -159,15 +186,32 @@ Output ONLY your question. Nothing else.`;
   }
 
   const data = await response.json();
-  const question = data.choices?.[0]?.message?.content?.trim();
+  const toolCall = data.choices?.[0]?.message?.tool_calls?.[0];
   
-  console.log("=== GENERATED QUESTION ===");
-  console.log("Question:", question);
-  console.log("=== END QUESTION ===");
+  if (!toolCall?.function?.arguments) {
+    console.error("Invalid AI response format, falling back");
+    return {
+      question: "Walk me through your outlook for the next quarter.",
+      prompt: systemPrompt + "\n\n" + userPrompt
+    };
+  }
+
+  const result = JSON.parse(toolCall.function.arguments);
+  
+  console.log("=== CHAIN OF THOUGHT ===");
+  console.log("Core concern:", result.core_concern);
+  console.log("Data anchor:", result.data_anchor);
+  console.log("Why it matters:", result.why_it_matters);
+  console.log("Final question:", result.question);
+  console.log("=== END CHAIN OF THOUGHT ===");
+  
+  // Build reasoning string for transparency
+  const reasoning = `**Core Concern:** ${result.core_concern}\n**Data Anchor:** ${result.data_anchor}\n**Why It Matters:** ${result.why_it_matters}`;
   
   return {
-    question: question || "Walk me through your outlook for the next quarter.",
-    prompt
+    question: result.question || "Walk me through your outlook for the next quarter.",
+    prompt: systemPrompt + "\n\n" + userPrompt,
+    reasoning
   };
 }
 
@@ -288,7 +332,7 @@ Assess this response and prepare your next question. Remember: ONE topic per que
               function: {
                 name: "assess_response",
                 description:
-                  "Assess the executive's response and provide feedback",
+                  "Assess the executive's response and formulate your next question",
                 parameters: {
                   type: "object",
                   properties: {
@@ -311,13 +355,18 @@ Assess this response and prepare your next question. Remember: ONE topic per que
                       items: { type: "string" },
                       description: "What they should improve",
                     },
+                    next_question_reasoning: {
+                      type: "string",
+                      description: "What gap in their answer are you probing next, or what new angle will you explore? (1-2 sentences)"
+                    },
                     nextQuestion: {
                       type: "string",
                       description:
-                        "Your next question (under 30 words, ONE topic, in YOUR voice)",
+                        "Your next question. MUST be under 25 words. Focus on ONE specific thing. Sound natural and conversational.",
                     },
                   },
-                  required: ["score", "assessment", "nextQuestion"],
+                  required: ["score", "assessment", "next_question_reasoning", "nextQuestion"],
+                  additionalProperties: false
                 },
               },
             },
