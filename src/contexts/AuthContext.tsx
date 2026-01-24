@@ -25,26 +25,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchProfileAndRoles = async (userId: string) => {
+  const ensureProfile = async (authUser: User) => {
+    // If signup didn't create a profile (common in remixes), create it on first login.
+    const baseProfile = {
+      user_id: authUser.id,
+      email: authUser.email ?? '',
+      full_name:
+        (authUser.user_metadata?.full_name as string | undefined) ??
+        (authUser.user_metadata?.name as string | undefined) ??
+        null,
+      avatar_url: (authUser.user_metadata?.avatar_url as string | undefined) ?? null,
+    };
+
+    // Insert policy allows users to insert their own profile (user_id = auth.uid()).
+    const { error } = await supabase.from('profiles').insert(baseProfile);
+
+    // If it already exists, ignore the conflict; we'll fetch it below.
+    if (error && error.code !== '23505') {
+      console.error('Error creating profile:', error);
+    }
+  };
+
+  const fetchProfileAndRoles = async (authUser: User) => {
     try {
       // Fetch profile
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('*')
-        .eq('user_id', userId)
+        .eq('user_id', authUser.id)
         .maybeSingle();
 
       if (profileError) {
         console.error('Error fetching profile:', profileError);
       } else {
-        setProfile(profileData as Profile | null);
+        if (!profileData) {
+          await ensureProfile(authUser);
+
+          const { data: createdProfile, error: createdProfileError } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('user_id', authUser.id)
+            .maybeSingle();
+
+          if (createdProfileError) {
+            console.error('Error fetching created profile:', createdProfileError);
+          }
+
+          setProfile((createdProfile ?? null) as Profile | null);
+        } else {
+          setProfile(profileData as Profile | null);
+        }
       }
 
       // Fetch roles
       const { data: rolesData, error: rolesError } = await supabase
         .from('user_roles')
         .select('role')
-        .eq('user_id', userId);
+        .eq('user_id', authUser.id);
 
       if (rolesError) {
         console.error('Error fetching roles:', rolesError);
@@ -58,7 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = async () => {
     if (user) {
-      await fetchProfileAndRoles(user.id);
+      await fetchProfileAndRoles(user);
     }
   };
 
@@ -72,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (currentSession?.user) {
           // Use setTimeout to avoid potential race conditions with Supabase
           setTimeout(() => {
-            fetchProfileAndRoles(currentSession.user.id);
+            fetchProfileAndRoles(currentSession.user);
           }, 0);
         } else {
           setProfile(null);
@@ -89,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(currentSession?.user ?? null);
 
       if (currentSession?.user) {
-        fetchProfileAndRoles(currentSession.user.id);
+        fetchProfileAndRoles(currentSession.user);
       }
 
       setIsLoading(false);
