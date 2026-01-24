@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
-import { Home, Mic, FileText, TrendingUp, LogOut, Settings, Menu } from 'lucide-react';
+import { Home, Mic, TrendingUp, LogOut, Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { useState } from 'react';
@@ -18,7 +18,6 @@ import { useState } from 'react';
 const navItems = [
   { path: '/exec', label: 'Home', icon: Home, exact: true },
   { path: '/exec/practice', label: 'Practice', icon: Mic },
-  { path: '/exec/materials', label: 'Materials', icon: FileText },
   { path: '/exec/progress', label: 'Progress', icon: TrendingUp },
 ];
 
