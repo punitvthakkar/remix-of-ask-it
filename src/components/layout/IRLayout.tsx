@@ -108,16 +108,16 @@ export function IRLayout() {
           <SidebarFooter className="border-t p-4">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="w-full justify-start gap-3 px-2">
-                  <Avatar className="h-8 w-8">
+                <Button variant="ghost" className="w-full justify-start gap-2 px-2 h-auto py-2">
+                  <Avatar className="h-9 w-9 shrink-0">
                     <AvatarImage src={profile?.avatar_url || undefined} />
                     <AvatarFallback>{getInitials(profile?.full_name)}</AvatarFallback>
                   </Avatar>
-                  <div className="flex flex-1 flex-col items-start text-sm">
-                    <span className="font-medium">{profile?.full_name || 'User'}</span>
-                    <span className="text-xs text-muted-foreground">{profile?.email}</span>
+                  <div className="flex flex-1 flex-col items-start text-sm min-w-0">
+                    <span className="font-medium truncate w-full text-left">{profile?.full_name || 'User'}</span>
+                    <span className="text-xs text-muted-foreground truncate w-full text-left">{profile?.email}</span>
                   </div>
-                  <ChevronUp className="h-4 w-4" />
+                  <ChevronUp className="h-4 w-4 shrink-0" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
