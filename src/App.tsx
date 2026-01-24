@@ -15,7 +15,6 @@ import { IRDashboard } from "@/pages/ir/IRDashboard";
 import { EventsPage } from "@/pages/ir/EventsPage";
 import { CreateEventPage } from "@/pages/ir/CreateEventPage";
 import { EventDetailPage } from "@/pages/ir/EventDetailPage";
-import { LibraryPage } from "@/pages/ir/LibraryPage";
 import { DocumentsPage } from "@/pages/ir/DocumentsPage";
 import { QuestionsPage } from "@/pages/ir/QuestionsPage";
 import { PersonasPage } from "@/pages/ir/PersonasPage";
@@ -62,11 +61,9 @@ const App = () => (
                 <Route path="events" element={<EventsPage />} />
                 <Route path="events/new" element={<CreateEventPage />} />
                 <Route path="events/:id" element={<EventDetailPage />} />
-                <Route path="library" element={<LibraryPage />}>
-                  <Route index element={<DocumentsPage />} />
-                  <Route path="questions" element={<QuestionsPage />} />
-                  <Route path="personas" element={<PersonasPage />} />
-                </Route>
+                <Route path="documents" element={<DocumentsPage />} />
+                <Route path="questions" element={<QuestionsPage />} />
+                <Route path="personas" element={<PersonasPage />} />
                 <Route path="analytics" element={<AnalyticsPage />} />
                 <Route path="analytics/debug" element={<SessionDebugPage />} />
                 <Route path="team" element={<TeamPage />} />
