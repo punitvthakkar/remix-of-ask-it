@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Filter, Loader2 } from "lucide-react";
+import { Plus, Search, Filter, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,17 +11,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { QuestionCard } from "@/components/shared/QuestionCard";
+import { QuestionFormDialog } from "@/components/questions/QuestionFormDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -40,12 +40,8 @@ export function QuestionsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [topicFilter, setTopicFilter] = useState<TopicCategory | "all">("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [newQuestion, setNewQuestion] = useState({
-    question_text: "",
-    topic: "other" as TopicCategory,
-    priority: "medium" as PriorityLevel,
-    source: "",
-  });
+  const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+  const [deletingQuestion, setDeletingQuestion] = useState<Question | null>(null);
 
   const { data: questions, isLoading } = useQuery({
     queryKey: ["questions", profile?.organization_id],
@@ -68,16 +64,21 @@ export function QuestionsPage() {
   });
 
   const createQuestion = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (data: {
+      question_text: string;
+      topic: TopicCategory;
+      priority: PriorityLevel;
+      source: string;
+    }) => {
       if (!profile?.organization_id || !user?.id) {
         throw new Error("Missing organization or user");
       }
 
       const { error } = await supabase.from("questions").insert({
-        question_text: newQuestion.question_text,
-        topic: newQuestion.topic,
-        priority: newQuestion.priority,
-        source: newQuestion.source || null,
+        question_text: data.question_text,
+        topic: data.topic,
+        priority: data.priority,
+        source: data.source || null,
         organization_id: profile.organization_id,
         created_by: user.id,
       });
@@ -88,12 +89,64 @@ export function QuestionsPage() {
       toast({ title: "Question created" });
       queryClient.invalidateQueries({ queryKey: ["questions"] });
       setIsCreateOpen(false);
-      setNewQuestion({
-        question_text: "",
-        topic: "other",
-        priority: "medium",
-        source: "",
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
       });
+    },
+  });
+
+  const updateQuestion = useMutation({
+    mutationFn: async (data: {
+      id: string;
+      question_text: string;
+      topic: TopicCategory;
+      priority: PriorityLevel;
+      source: string;
+    }) => {
+      const { error } = await supabase
+        .from("questions")
+        .update({
+          question_text: data.question_text,
+          topic: data.topic,
+          priority: data.priority,
+          source: data.source || null,
+        })
+        .eq("id", data.id);
+
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast({ title: "Question updated" });
+      queryClient.invalidateQueries({ queryKey: ["questions"] });
+      setEditingQuestion(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteQuestion = useMutation({
+    mutationFn: async (id: string) => {
+      // Soft delete by setting is_active to false
+      const { error } = await supabase
+        .from("questions")
+        .update({ is_active: false })
+        .eq("id", id);
+
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast({ title: "Question deleted" });
+      queryClient.invalidateQueries({ queryKey: ["questions"] });
+      setDeletingQuestion(null);
     },
     onError: (error: any) => {
       toast({
@@ -141,102 +194,10 @@ export function QuestionsPage() {
             ))}
           </SelectContent>
         </Select>
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Question
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Add New Question</DialogTitle>
-              <DialogDescription>
-                Add a question to your Q&A bank
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="question">Question *</Label>
-                <Textarea
-                  id="question"
-                  placeholder="What is your outlook for next quarter?"
-                  rows={3}
-                  value={newQuestion.question_text}
-                  onChange={(e) =>
-                    setNewQuestion({ ...newQuestion, question_text: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid gap-4 grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="topic">Topic</Label>
-                  <Select
-                    value={newQuestion.topic}
-                    onValueChange={(v) =>
-                      setNewQuestion({ ...newQuestion, topic: v as TopicCategory })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(TOPIC_LABELS).map(([value, label]) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="priority">Priority</Label>
-                  <Select
-                    value={newQuestion.priority}
-                    onValueChange={(v) =>
-                      setNewQuestion({ ...newQuestion, priority: v as PriorityLevel })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="critical">Critical</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="source">Source (optional)</Label>
-                <Input
-                  id="source"
-                  placeholder="e.g., Previous earnings call, Analyst report"
-                  value={newQuestion.source}
-                  onChange={(e) =>
-                    setNewQuestion({ ...newQuestion, source: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsCreateOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => createQuestion.mutate()}
-                disabled={!newQuestion.question_text || createQuestion.isPending}
-              >
-                {createQuestion.isPending && (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                )}
-                Create Question
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <Button onClick={() => setIsCreateOpen(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Question
+        </Button>
       </div>
 
       {isLoading ? (
@@ -258,10 +219,88 @@ export function QuestionsPage() {
       ) : (
         <div className="space-y-4">
           {filteredQuestions.map((question) => (
-            <QuestionCard key={question.id} question={question} />
+            <QuestionCard
+              key={question.id}
+              question={question}
+              actions={
+                <div className="flex gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingQuestion(question);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeletingQuestion(question);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              }
+            />
           ))}
         </div>
       )}
+
+      {/* Create Dialog */}
+      <QuestionFormDialog
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
+        onSubmit={(data) => createQuestion.mutate(data)}
+        isLoading={createQuestion.isPending}
+        mode="create"
+      />
+
+      {/* Edit Dialog */}
+      <QuestionFormDialog
+        open={!!editingQuestion}
+        onOpenChange={(open) => !open && setEditingQuestion(null)}
+        onSubmit={(data) =>
+          editingQuestion &&
+          updateQuestion.mutate({ id: editingQuestion.id, ...data })
+        }
+        isLoading={updateQuestion.isPending}
+        question={editingQuestion}
+        mode="edit"
+      />
+
+      {/* Delete Confirmation */}
+      <AlertDialog
+        open={!!deletingQuestion}
+        onOpenChange={(open) => !open && setDeletingQuestion(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Question</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this question? This action cannot
+              be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() =>
+                deletingQuestion && deleteQuestion.mutate(deletingQuestion.id)
+              }
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
