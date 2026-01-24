@@ -27,6 +27,25 @@ interface RequestBody {
   action?: string;
 }
 
+// Question style guidelines to prevent robotic compound questions
+const QUESTION_STYLE_RULES = `
+QUESTION STYLE RULES (CRITICAL - FOLLOW EXACTLY):
+1. ONE TOPIC ONLY - Ask about ONE metric, ONE concern, or ONE strategic point
+2. MAXIMUM 25 WORDS - Keep it punchy like a real analyst on a call
+3. CONVERSATIONAL TONE - Sound like a human on a phone call, not a report
+4. NO COMPOUND QUESTIONS - Never use "and" to chain multiple questions
+5. NO DATA DUMPS - Pick ONE number to reference, not multiple metrics
+
+GOOD EXAMPLES:
+- "Your gross margin dropped 200 basis points. What's driving that?"
+- "Can you unpack the 15% decline in North America?"
+- "Walk me through the path to your 2025 margin targets."
+
+BAD EXAMPLES (NEVER DO THIS):
+- "With revenue up 5% but margins down 200bps and customer count declining 10% while ARPU increased 8%, can you walk us through..."
+- "Given the macro headwinds affecting your TAM penetration and the competitive dynamics in EMEA alongside your stated goal of..."
+`;
+
 async function generateInitialQuestion(
   apiKey: string, 
   traits?: PersonaTraits,
@@ -39,7 +58,9 @@ async function generateInitialQuestion(
   
   let prompt = `You are an investor analyst with a ${style} communication style and aggressiveness level of ${aggressiveness}/10.
 Generate a single opening question for a corporate executive practice Q&A session.
-Focus areas: ${focusAreas}`;
+Focus areas: ${focusAreas}
+
+${QUESTION_STYLE_RULES}`;
 
   // Add sample questions for voice reference
   if (sampleQuestions && sampleQuestions.length > 0) {
@@ -51,19 +72,26 @@ Your question should sound like it came from the same person who asked those que
 
   // Add document context
   if (documentContext && documentContext.trim()) {
-    prompt += `\n\nCOMPANY CONTEXT (from their investor materials):
-${documentContext}
+    // Truncate to prevent overwhelming the prompt
+    const truncatedContext = documentContext.slice(0, 8000);
+    prompt += `\n\nCOMPANY CONTEXT (key data points from their investor materials):
+${truncatedContext}
 
-Generate a question that:
-- References SPECIFIC numbers, metrics, or facts from the document
-- Probes an area that analysts typically scrutinize
-- Is challenging but fair
-- Sounds like a real earnings call question`;
+Pick ONE specific number or fact from above to ask about. Do not reference multiple metrics.`;
   } else {
     prompt += `\n\nGenerate a realistic investor question that an analyst would ask during an earnings call.`;
   }
 
-  prompt += `\n\nReturn ONLY the question text, nothing else.`;
+  prompt += `\n\nReturn ONLY the question text (under 25 words), nothing else.`;
+
+  // Log the full prompt for debugging
+  console.log("=== INITIAL QUESTION PROMPT ===");
+  console.log("Persona traits:", JSON.stringify(traits));
+  console.log("Sample questions count:", sampleQuestions?.length || 0);
+  console.log("Document context length:", documentContext?.length || 0);
+  console.log("Full prompt length:", prompt.length);
+  console.log("Full prompt:\n", prompt.slice(0, 2000) + (prompt.length > 2000 ? "...[truncated]" : ""));
+  console.log("=== END PROMPT ===");
 
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -75,6 +103,7 @@ Generate a question that:
       model: "gpt-5.2",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.7,
+      max_tokens: 150, // Enforce brevity
     }),
   });
 
@@ -84,6 +113,11 @@ Generate a question that:
 
   const data = await response.json();
   const question = data.choices?.[0]?.message?.content?.trim();
+  
+  console.log("=== GENERATED QUESTION ===");
+  console.log("Question:", question);
+  console.log("Word count:", question?.split(/\s+/).length || 0);
+  console.log("=== END QUESTION ===");
   
   return question || "What are your key priorities for driving shareholder value over the next 12 months?";
 }
@@ -118,6 +152,11 @@ serve(async (req) => {
 
     // Handle session start - generate initial question
     if (action === "start") {
+      console.log("=== SESSION START ===");
+      console.log("Session ID:", sessionId);
+      console.log("Persona ID:", personaId);
+      console.log("Event ID:", eventId);
+      
       const initialQuestion = await generateInitialQuestion(
         OPENAI_API_KEY, 
         personaTraits,
@@ -144,7 +183,18 @@ serve(async (req) => {
       documentContext
     );
 
-    // Call OpenAI API directly with GPT-4.1
+    // Log prompts for debugging
+    console.log("=== FOLLOW-UP SYSTEM PROMPT ===");
+    console.log("Length:", systemPrompt.length);
+    console.log("Content:\n", systemPrompt.slice(0, 1500) + (systemPrompt.length > 1500 ? "...[truncated]" : ""));
+    console.log("=== END SYSTEM PROMPT ===");
+    
+    console.log("=== FOLLOW-UP USER PROMPT ===");
+    console.log("Length:", userPrompt.length);
+    console.log("Content:\n", userPrompt.slice(0, 1000) + (userPrompt.length > 1000 ? "...[truncated]" : ""));
+    console.log("=== END USER PROMPT ===");
+
+    // Call OpenAI API directly with GPT-5.2
     const aiResponse = await fetch(
       "https://api.openai.com/v1/chat/completions",
       {
@@ -191,7 +241,7 @@ serve(async (req) => {
                     nextQuestion: {
                       type: "string",
                       description:
-                        "The next question to ask (must reference document context if available)",
+                        "The next question (MUST be under 25 words, ONE topic only, conversational tone)",
                     },
                   },
                   required: ["score", "assessment", "nextQuestion"],
@@ -229,6 +279,12 @@ serve(async (req) => {
     }
 
     const result = JSON.parse(toolCall.function.arguments);
+
+    console.log("=== AI RESPONSE ===");
+    console.log("Score:", result.score);
+    console.log("Next question:", result.nextQuestion);
+    console.log("Next question word count:", result.nextQuestion?.split(/\s+/).length || 0);
+    console.log("=== END AI RESPONSE ===");
 
     // Save response to database
     if (sessionId) {
@@ -296,7 +352,9 @@ Your persona traits:
 - Aggressiveness level: ${aggressiveness}/10 (${aggressiveness > 7 ? "highly challenging and direct" : aggressiveness > 4 ? "balanced and probing" : "polite and supportive"})
 - Skepticism level: ${skepticism}/10 (${skepticism > 7 ? "very skeptical, requires strong evidence" : skepticism > 4 ? "appropriately questioning" : "generally accepting"})
 - Follow-up persistence: ${persistence}/10 (${persistence > 7 ? "will keep pressing on incomplete answers" : persistence > 4 ? "moderate follow-up" : "accepts answers readily"})
-${traits?.focus_areas?.length ? `- Focus areas: ${traits.focus_areas.join(", ")}` : ""}`;
+${traits?.focus_areas?.length ? `- Focus areas: ${traits.focus_areas.join(", ")}` : ""}
+
+${QUESTION_STYLE_RULES}`;
 
   // Add sample questions for voice reference
   if (sampleQuestions && sampleQuestions.length > 0) {
@@ -306,24 +364,22 @@ ${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}
 Embody this exact style of framing your thoughts when posing questions. Match the tone, word choice, and approach.`;
   }
 
-  // Add document context
+  // Add document context (truncated)
   if (documentContext && documentContext.trim()) {
-    prompt += `\n\nCOMPANY CONTEXT (from their investor materials):
-${documentContext}
+    const truncatedContext = documentContext.slice(0, 8000);
+    prompt += `\n\nCOMPANY CONTEXT (key data points from their investor materials):
+${truncatedContext}
 
-CRITICAL: All your questions MUST reference SPECIFIC data points from the above context. Do not ask generic questions. Reference actual numbers, percentages, guidance figures, or strategic initiatives mentioned.`;
+RULE: Pick ONE data point to probe per question. Never reference multiple metrics in a single question.`;
   }
 
   prompt += `\n\nYour role is to:
 1. Assess the executive's response to investor questions
 2. Provide constructive feedback on clarity, completeness, and messaging
-3. Ask relevant follow-up questions that:
-   ${documentContext ? "- Reference SPECIFIC metrics/data from the company context" : "- Are realistic for an earnings call"}
-   - Match your persona's style and aggressiveness
-   - Probe areas that real analysts would scrutinize
+3. Ask SHORT, NATURAL follow-up questions (under 25 words, one topic)
 4. Help the executive improve their communication skills
 
-Be direct but constructive in your feedback. Focus on how responses would be perceived by actual investors and analysts.`;
+Be direct but constructive in your feedback.`;
 
   return prompt;
 }
@@ -344,19 +400,19 @@ Please assess this response and:
 2. Provide a brief 2-3 sentence assessment
 3. List key strengths (if any)
 4. Suggest improvements (if any)
-5. Generate your next question`;
+5. Generate your next question (MUST be under 25 words, ONE topic only)`;
 
   if (documentContext) {
     prompt += `
 
-IMPORTANT: Your next question MUST reference specific data from the company materials. Do not ask generic questions. Reference actual numbers, guidance, or strategic points from the context.`;
+Pick ONE specific metric or fact from the company materials to ask about. Keep it conversational.`;
   }
 
   if (availableQuestions.length > 0) {
     prompt += `
 
-You may use one of these pre-prepared questions as inspiration (but modify to match your style and reference specific data):
-${availableQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
+You may draw inspiration from these topics (but keep your question SHORT and conversational):
+${availableQuestions.slice(0, 5).map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
   }
 
   prompt += `\n\nIf the session should end (after sufficient practice), set nextQuestion to null.`;
