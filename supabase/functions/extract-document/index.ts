@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getDocument } from "https://esm.sh/pdfjs-serverless";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -45,73 +46,51 @@ EXTRACTION REQUIREMENTS:
 
 FORMAT: Structure the output with clear headers and bullet points. Include page/section references where possible. Be exhaustive - include every specific number, percentage, and date mentioned.
 
+IMPORTANT: Skip any legal disclaimers, boilerplate language, safe harbor statements, and copyright notices. Focus only on substantive financial and strategic content.
+
 CRITICAL: This summary will be used by AI to generate realistic investor questions. Include enough detail that specific, probing questions can be formed. Do NOT omit any financial data points.`;
 
 async function extractTextFromPdf(pdfArrayBuffer: ArrayBuffer): Promise<string> {
-  // Simple text extraction from PDF
-  const bytes = new Uint8Array(pdfArrayBuffer);
-  const text: string[] = [];
+  console.log("Starting PDF extraction with pdfjs-serverless...");
   
-  // Convert bytes to string for parsing
-  const decoder = new TextDecoder("latin1");
-  const content = decoder.decode(bytes);
-  
-  // Find text streams in PDF
-  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-  let match;
-  
-  while ((match = streamRegex.exec(content)) !== null) {
-    const streamContent = match[1];
+  try {
+    const data = new Uint8Array(pdfArrayBuffer);
+    const doc = await getDocument({ data, useSystemFonts: true }).promise;
     
-    // Look for text in BT...ET blocks
-    const textBlocks = streamContent.match(/BT[\s\S]*?ET/g) || [];
+    console.log(`PDF loaded successfully. Total pages: ${doc.numPages}`);
     
-    for (const block of textBlocks) {
-      // Extract text from Tj and TJ operators
-      const tjMatches = block.match(/\(([^)]*)\)\s*Tj/g) || [];
-      for (const tj of tjMatches) {
-        const extracted = tj.match(/\(([^)]*)\)/);
-        if (extracted) {
-          text.push(extracted[1]);
-        }
-      }
+    const textParts: string[] = [];
+    const totalPages = Math.min(doc.numPages, 50); // Limit to 50 pages to prevent timeouts
+    
+    for (let i = 1; i <= totalPages; i++) {
+      const page = await doc.getPage(i);
+      const textContent = await page.getTextContent();
       
-      // Extract from TJ arrays
-      const tjArrayMatches = block.match(/\[(.*?)\]\s*TJ/g) || [];
-      for (const tjArray of tjArrayMatches) {
-        const strings = tjArray.match(/\(([^)]*)\)/g) || [];
-        for (const str of strings) {
-          const extracted = str.match(/\(([^)]*)\)/);
-          if (extracted) {
-            text.push(extracted[1]);
-          }
-        }
+      // Extract text items and join with proper spacing
+      const pageText = textContent.items
+        .filter((item: any) => item.str && item.str.trim())
+        .map((item: any) => item.str)
+        .join(' ');
+      
+      if (pageText.trim()) {
+        textParts.push(`[Page ${i}]\n${pageText}`);
       }
     }
+    
+    const result = textParts.join('\n\n');
+    
+    console.log(`Extracted ${result.length} characters from ${totalPages} pages`);
+    
+    // Validate extraction quality
+    if (result.trim().length < 100) {
+      throw new Error("PDF appears to be image-based or contains no extractable text");
+    }
+    
+    return result;
+  } catch (error) {
+    console.error("PDF extraction error:", error);
+    throw new Error(`Failed to extract PDF text: ${error instanceof Error ? error.message : String(error)}`);
   }
-  
-  // Clean up and join text
-  let extractedText = text.join(" ");
-  
-  // Decode common PDF escape sequences
-  extractedText = extractedText
-    .replace(/\\n/g, "\n")
-    .replace(/\\r/g, "\r")
-    .replace(/\\t/g, "\t")
-    .replace(/\\\(/g, "(")
-    .replace(/\\\)/g, ")")
-    .replace(/\\\\/g, "\\");
-  
-  // If extraction failed, try alternate method - look for readable text
-  if (extractedText.trim().length < 100) {
-    const readableRegex = /[\x20-\x7E\n\r\t]{20,}/g;
-    const readable = content.match(readableRegex) || [];
-    extractedText = readable
-      .filter(s => !s.includes("/Type") && !s.includes("/Font") && !s.includes("endobj"))
-      .join("\n");
-  }
-  
-  return extractedText;
 }
 
 serve(async (req) => {
@@ -138,7 +117,7 @@ serve(async (req) => {
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Check if we already have extracted content
+    // Check if we already have extracted content (and it's not corrupted)
     if (!forceRefresh) {
       const { data: existingContent } = await supabase
         .from("document_content")
@@ -146,7 +125,13 @@ serve(async (req) => {
         .eq("material_id", materialId)
         .single();
 
-      if (existingContent) {
+      // Only use cache if it has valid content (not an extraction failure)
+      if (existingContent && 
+          existingContent.summary && 
+          !existingContent.summary.startsWith("EXTRACTION_FAILED") &&
+          !existingContent.summary.includes("can't analyze the actual") &&
+          existingContent.extracted_text?.length > 100) {
+        console.log("Returning cached content for material:", materialId);
         return new Response(
           JSON.stringify({ 
             summary: existingContent.summary,
@@ -190,6 +175,7 @@ serve(async (req) => {
     }
 
     // Download the file
+    console.log("Downloading file from storage...");
     const fileResponse = await fetch(downloadUrl);
     if (!fileResponse.ok) {
       throw new Error(`Failed to download file: ${fileResponse.status}`);
@@ -197,6 +183,7 @@ serve(async (req) => {
 
     const arrayBuffer = await fileResponse.arrayBuffer();
     const contentType = fileResponse.headers.get("content-type") || "";
+    console.log(`File downloaded. Size: ${arrayBuffer.byteLength} bytes, Type: ${contentType}`);
 
     let extractedText = "";
 
@@ -212,7 +199,20 @@ serve(async (req) => {
       extractedText = decoder.decode(arrayBuffer);
     }
 
-    if (!extractedText || extractedText.trim().length < 50) {
+    // Validate extraction result
+    if (!extractedText || extractedText.trim().length < 100) {
+      console.error("Extraction failed: insufficient text content");
+      
+      // Store the failure so we don't retry repeatedly
+      await supabase
+        .from("document_content")
+        .upsert({
+          material_id: materialId,
+          extracted_text: "",
+          summary: "EXTRACTION_FAILED: Could not extract readable text. The PDF may be image-based, encrypted, or corrupted.",
+          token_count: 0,
+        });
+
       return new Response(
         JSON.stringify({ 
           error: "Could not extract readable text from document. The PDF may be image-based or encrypted.",
@@ -223,11 +223,12 @@ serve(async (req) => {
       );
     }
 
-    // Truncate to ~40k tokens worth (roughly 160k chars) for summarization input
-    const maxInputChars = 160000;
+    // Truncate to ~20k tokens worth (roughly 80k chars) for summarization input
+    const maxInputChars = 80000;
     const truncatedText = extractedText.slice(0, maxInputChars);
+    console.log(`Sending ${truncatedText.length} characters to AI for summarization...`);
 
-    // Generate summary using OpenAI GPT-4.1
+    // Generate summary using OpenAI GPT-5.2
     const aiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -264,6 +265,7 @@ serve(async (req) => {
 
     const aiData = await aiResponse.json();
     const summary = aiData.choices?.[0]?.message?.content?.trim() || "";
+    console.log(`Summary generated: ${summary.length} characters`);
 
     // Estimate token count (rough: 4 chars per token)
     const tokenCount = Math.ceil(summary.length / 4);
@@ -276,18 +278,18 @@ serve(async (req) => {
         .eq("material_id", materialId);
     }
 
-    // Store in database
-    const { error: insertError } = await supabase
+    // Store in database (upsert to handle re-extraction)
+    const { error: upsertError } = await supabase
       .from("document_content")
-      .insert({
+      .upsert({
         material_id: materialId,
         extracted_text: extractedText.slice(0, 500000), // Limit stored raw text
         summary,
         token_count: tokenCount,
       });
 
-    if (insertError) {
-      console.error("Failed to store document content:", insertError);
+    if (upsertError) {
+      console.error("Failed to store document content:", upsertError);
     }
 
     return new Response(
