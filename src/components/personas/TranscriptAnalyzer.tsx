@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
@@ -220,8 +220,8 @@ export function TranscriptAnalyzer({
       if (!isOpen) resetState();
       onOpenChange(isOpen);
     }}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
-        <DialogHeader>
+      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogHeader className="flex-shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
             {existingPersonaId 
@@ -234,13 +234,13 @@ export function TranscriptAnalyzer({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 max-h-[50vh] pr-4">
+        <div className="flex-1 overflow-y-auto min-h-0 pr-2">
           {extractedProfiles.length === 0 ? (
-            <div className="space-y-4">
+            <div className="space-y-4 py-2">
               {/* Dropzone */}
               <div
                 {...getRootProps()}
-                className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors ${
+                className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${
                   isDragActive 
                     ? "border-primary bg-primary/5" 
                     : "border-muted-foreground/25 hover:border-primary/50"
@@ -249,18 +249,18 @@ export function TranscriptAnalyzer({
                 <input {...getInputProps()} />
                 {isExtractingPdf ? (
                   <>
-                    <Loader2 className="h-10 w-10 mx-auto text-primary animate-spin mb-3" />
-                    <p className="text-primary font-medium">Extracting text from PDF...</p>
+                    <Loader2 className="h-8 w-8 mx-auto text-primary animate-spin mb-2" />
+                    <p className="text-primary font-medium text-sm">Extracting text from PDF...</p>
                   </>
                 ) : (
                   <>
-                    <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
+                    <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
                     {isDragActive ? (
-                      <p className="text-primary">Drop the transcript here...</p>
+                      <p className="text-primary text-sm">Drop the transcript here...</p>
                     ) : (
                       <div>
-                        <p className="font-medium">Drop transcript file here, or click to select</p>
-                        <p className="text-sm text-muted-foreground mt-1">
+                        <p className="font-medium text-sm">Drop transcript file here, or click to select</p>
+                        <p className="text-xs text-muted-foreground mt-1">
                           Supports PDF and TXT files
                         </p>
                       </div>
@@ -270,7 +270,7 @@ export function TranscriptAnalyzer({
               </div>
 
               {fileName && (
-                <div className="flex items-center gap-2 p-3 bg-muted rounded-lg">
+                <div className="flex items-center gap-2 p-2 bg-muted rounded-lg">
                   <FileText className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">{fileName}</span>
                   {transcriptText && (
@@ -288,15 +288,14 @@ export function TranscriptAnalyzer({
                   value={transcriptText}
                   onChange={(e) => setTranscriptText(e.target.value)}
                   placeholder="Paste the Q&A section of the earnings call transcript here..."
-                  className="w-full h-32 p-3 border rounded-lg bg-background resize-none focus:outline-none focus:ring-2 focus:ring-primary"
+                  className="w-full h-28 p-3 border rounded-lg bg-background resize-none focus:outline-none focus:ring-2 focus:ring-primary text-sm"
                 />
               </div>
 
-              <Alert>
+              <Alert className="py-2">
                 <AlertCircle className="h-4 w-4" />
-                <AlertDescription>
-                  For best results, include the full Q&A portion of the earnings call with analyst names visible. 
-                  Ratings are based on objective behavioral criteria for consistency.
+                <AlertDescription className="text-xs">
+                  For best results, include the full Q&A portion of the earnings call with analyst names visible.
                 </AlertDescription>
               </Alert>
             </div>
@@ -332,7 +331,7 @@ export function TranscriptAnalyzer({
               </div>
             </div>
           )}
-        </ScrollArea>
+        </div>
 
         <DialogFooter className="border-t pt-4 mt-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
