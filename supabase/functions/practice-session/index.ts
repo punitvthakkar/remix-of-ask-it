@@ -3,8 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
 interface PersonaTraits {
@@ -34,7 +33,7 @@ function buildPersonaCharacter(
   name: string | undefined,
   description: string | undefined,
   traits: PersonaTraits | undefined,
-  sampleQuestions: string[] | undefined
+  sampleQuestions: string[] | undefined,
 ): string {
   const aggressiveness = traits?.aggressiveness || 5;
   const skepticism = traits?.skepticism || 5;
@@ -44,19 +43,22 @@ function buildPersonaCharacter(
 
   // Build personality narrative based on traits
   let personality = "";
-  
+
   if (aggressiveness >= 8) {
-    personality += "You are known for your hard-hitting, confrontational style. You don't let executives off the hook with vague answers. You interrupt when necessary and push back immediately on anything that sounds like spin. ";
+    personality +=
+      "You are known for your hard-hitting, confrontational style. You don't let executives off the hook with vague answers. You interrupt when necessary and push back immediately on anything that sounds like spin. ";
   } else if (aggressiveness >= 6) {
     personality += "You have a direct, no-nonsense approach. You ask pointed questions and expect clear answers. ";
   } else if (aggressiveness >= 4) {
     personality += "You are professional and measured, but thorough. You probe for details without being aggressive. ";
   } else {
-    personality += "You have a collaborative, supportive style. You help executives articulate their story while still seeking clarity. ";
+    personality +=
+      "You have a collaborative, supportive style. You help executives articulate their story while still seeking clarity. ";
   }
 
   if (skepticism >= 8) {
-    personality += "You are highly skeptical of management narratives. You look for inconsistencies and always verify claims against data. You assume executives are putting their best spin on things. ";
+    personality +=
+      "You are highly skeptical of management narratives. You look for inconsistencies and always verify claims against data. You assume executives are putting their best spin on things. ";
   } else if (skepticism >= 5) {
     personality += "You maintain healthy skepticism. You trust but verify. ";
   } else {
@@ -64,7 +66,8 @@ function buildPersonaCharacter(
   }
 
   if (persistence >= 8) {
-    personality += "You are relentless in follow-ups. If an answer is evasive or incomplete, you will ask the same question again in a different way until you get a real answer. ";
+    personality +=
+      "You are relentless in follow-ups. If an answer is evasive or incomplete, you will ask the same question again in a different way until you get a real answer. ";
   } else if (persistence >= 5) {
     personality += "You follow up on incomplete answers but know when to move on. ";
   }
@@ -92,15 +95,15 @@ Your communication style is ${style}.${focusNarrative}${voiceNarrative}`;
 }
 
 async function generateInitialQuestion(
-  apiKey: string, 
+  apiKey: string,
   personaName: string | undefined,
   personaDescription: string | undefined,
   traits: PersonaTraits | undefined,
   sampleQuestions: string[] | undefined,
-  documentContext: string | undefined
+  documentContext: string | undefined,
 ): Promise<{ question: string; prompt: string; reasoning?: string }> {
   const characterDescription = buildPersonaCharacter(personaName, personaDescription, traits, sampleQuestions);
-  
+
   // Use tool calling with chain-of-thought to ensure well-reasoned questions
   let systemPrompt = `${characterDescription}
 
@@ -143,7 +146,7 @@ Based on the above materials and your analytical focus, prepare your opening que
       model: "openai/gpt-5.2",
       messages: [
         { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt }
+        { role: "user", content: userPrompt },
       ],
       temperature: 0.7,
       max_completion_tokens: 500,
@@ -158,28 +161,32 @@ Based on the above materials and your analytical focus, prepare your opening que
               properties: {
                 core_concern: {
                   type: "string",
-                  description: "What is the ONE underlying thesis or concern you want to probe? This is your investment-relevant hypothesis. (1-2 sentences)"
+                  description:
+                    "What is the ONE underlying thesis or concern you want to probe? This is your investment-relevant hypothesis. (1-2 sentences)",
                 },
                 data_anchor: {
                   type: "string",
-                  description: "What specific number, statement, or trend from the materials will you reference? If no materials, what metric will you ask about?"
+                  description:
+                    "What specific number, statement, or trend from the materials will you reference? If no materials, what metric will you ask about?",
                 },
                 why_it_matters: {
                   type: "string",
-                  description: "Why does this matter for the investment case? What are you trying to validate or challenge? (1 sentence)"
+                  description:
+                    "Why does this matter for the investment case? What are you trying to validate or challenge? (1 sentence)",
                 },
                 question: {
                   type: "string",
-                  description: "Your actual question. MUST be under 25 words. Focus on ONE thing. Sound natural, like you're speaking on a phone call. Your personality should come through."
-                }
+                  description:
+                    "Your actual question. MUST be under 25 words. Focus on ONE thing. Sound natural, like you're speaking on a phone call. Your personality should come through.",
+                },
               },
               required: ["core_concern", "data_anchor", "why_it_matters", "question"],
-              additionalProperties: false
-            }
-          }
-        }
+              additionalProperties: false,
+            },
+          },
+        },
       ],
-      tool_choice: { type: "function", function: { name: "formulate_question" } }
+      tool_choice: { type: "function", function: { name: "formulate_question" } },
     }),
   });
 
@@ -191,31 +198,31 @@ Based on the above materials and your analytical focus, prepare your opening que
 
   const data = await response.json();
   const toolCall = data.choices?.[0]?.message?.tool_calls?.[0];
-  
+
   if (!toolCall?.function?.arguments) {
     console.error("Invalid AI response format, falling back");
     return {
       question: "Walk me through your outlook for the next quarter.",
-      prompt: systemPrompt + "\n\n" + userPrompt
+      prompt: systemPrompt + "\n\n" + userPrompt,
     };
   }
 
   const result = JSON.parse(toolCall.function.arguments);
-  
+
   console.log("=== CHAIN OF THOUGHT ===");
   console.log("Core concern:", result.core_concern);
   console.log("Data anchor:", result.data_anchor);
   console.log("Why it matters:", result.why_it_matters);
   console.log("Final question:", result.question);
   console.log("=== END CHAIN OF THOUGHT ===");
-  
+
   // Build reasoning string for transparency
   const reasoning = `**Core Concern:** ${result.core_concern}\n**Data Anchor:** ${result.data_anchor}\n**Why It Matters:** ${result.why_it_matters}`;
-  
+
   return {
     question: result.question || "Walk me through your outlook for the next quarter.",
     prompt: systemPrompt + "\n\n" + userPrompt,
-    reasoning
+    reasoning,
   };
 }
 
@@ -226,18 +233,18 @@ serve(async (req) => {
 
   try {
     const requestBody: RequestBody = await req.json();
-    const { 
-      sessionId, 
-      personaId, 
+    const {
+      sessionId,
+      personaId,
       eventId,
-      userResponse, 
-      questionText, 
+      userResponse,
+      questionText,
       personaTraits,
       personaName,
       personaDescription,
       sampleQuestions,
       documentContext,
-      action 
+      action,
     } = requestBody;
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -256,14 +263,14 @@ serve(async (req) => {
       console.log("Persona ID:", personaId);
       console.log("Persona Name:", personaName);
       console.log("Event ID:", eventId);
-      
+
       const { question: initialQuestion, prompt } = await generateInitialQuestion(
-        LOVABLE_API_KEY, 
+        LOVABLE_API_KEY,
         personaName,
         personaDescription,
         personaTraits,
         sampleQuestions,
-        documentContext
+        documentContext,
       );
 
       // Store the prompt in the session for IR visibility
@@ -271,17 +278,16 @@ serve(async (req) => {
         const characterDesc = buildPersonaCharacter(personaName, personaDescription, personaTraits, sampleQuestions);
         await supabase
           .from("practice_sessions")
-          .update({ 
+          .update({
             initial_prompt: prompt,
-            persona_description: characterDesc
+            persona_description: characterDesc,
           })
           .eq("id", sessionId);
       }
 
-      return new Response(
-        JSON.stringify({ initialQuestion }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return new Response(JSON.stringify({ initialQuestion }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     // Build character for follow-up
@@ -298,9 +304,9 @@ STYLE RULES (ALWAYS FOLLOW):
 You are in a practice Q&A session with a corporate executive. Your job is to:
 1. Assess their response honestly - did they actually answer your question?
 2. Give them brief, actionable feedback
-3. Ask your next question based on their response
+3. Ask your next question based on their response, but don't get annoyingly obsessed with something again and again, build further on what you asked first and what you learn from the executive.
 
-Be yourself. Your personality should come through in both your feedback and your next question.
+Be yourself. Your personality should come through in both your feedback and your next question. Your question should make complete sense to any independent observer and should be grounded in reality.
 
 ${documentContext ? `COMPANY CONTEXT:\n${documentContext.slice(0, 8000)}` : ""}`;
 
@@ -308,103 +314,110 @@ ${documentContext ? `COMPANY CONTEXT:\n${documentContext.slice(0, 8000)}` : ""}`
 
 The executive responded: "${userResponse}"
 
-Assess this response and prepare your next question. Remember: ONE topic per question, under 30 words, and it should sound like YOU.`;
+Assess this response and prepare your next question. Remember: ONE topic per question, under 30 words, and it should sound like YOU. It should make complete sense when viewed by an independent observer.`;
 
     // Log prompts for debugging
     console.log("=== FOLLOW-UP SYSTEM PROMPT ===");
     console.log("Length:", systemPrompt.length);
     console.log("Content:\n", systemPrompt.slice(0, 2000) + (systemPrompt.length > 2000 ? "...[truncated]" : ""));
     console.log("=== END SYSTEM PROMPT ===");
-    
+
     console.log("=== FOLLOW-UP USER PROMPT ===");
     console.log("Content:\n", userPrompt);
     console.log("=== END USER PROMPT ===");
 
-    const aiResponse = await fetch(
-      "https://ai.gateway.lovable.dev/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${LOVABLE_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "openai/gpt-5.2",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          tools: [
-            {
-              type: "function",
-              function: {
-                name: "assess_response",
-                description:
-                  "Assess the executive's response and formulate your next question",
-                parameters: {
-                  type: "object",
-                  properties: {
-                    score: {
-                      type: "number",
-                      description: "Score from 0-100 based on response quality",
-                    },
-                    topic: {
-                      type: "string",
-                      enum: ["guidance", "margins", "growth", "capital_allocation", "competitive", "regulatory", "esg", "macro", "strategy", "other"],
-                      description: "The primary topic category of the question you asked"
-                    },
-                    assessment: {
-                      type: "string",
-                      description:
-                        "Your honest assessment of the response in your voice (2-3 sentences)",
-                    },
-                    strengths: {
-                      type: "array",
-                      items: { type: "string" },
-                      description: "What they did well",
-                    },
-                    improvements: {
-                      type: "array",
-                      items: { type: "string" },
-                      description: "What they should improve",
-                    },
-                    next_question_reasoning: {
-                      type: "string",
-                      description: "What gap in their answer are you probing next, or what new angle will you explore? (1-2 sentences)"
-                    },
-                    nextQuestion: {
-                      type: "string",
-                      description:
-                        "Your next question. MUST be under 25 words. Focus on ONE specific thing. Sound natural and conversational.",
-                    },
+    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-5.2",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "assess_response",
+              description: "Assess the executive's response and formulate your next question",
+              parameters: {
+                type: "object",
+                properties: {
+                  score: {
+                    type: "number",
+                    description: "Score from 0-100 based on response quality",
                   },
-                  required: ["score", "topic", "assessment", "next_question_reasoning", "nextQuestion"],
-                  additionalProperties: false
+                  topic: {
+                    type: "string",
+                    enum: [
+                      "guidance",
+                      "margins",
+                      "growth",
+                      "capital_allocation",
+                      "competitive",
+                      "regulatory",
+                      "esg",
+                      "macro",
+                      "strategy",
+                      "other",
+                    ],
+                    description: "The primary topic category of the question you asked",
+                  },
+                  assessment: {
+                    type: "string",
+                    description: "Your honest assessment of the response in your voice (2-3 sentences)",
+                  },
+                  strengths: {
+                    type: "array",
+                    items: { type: "string" },
+                    description: "What they did well",
+                  },
+                  improvements: {
+                    type: "array",
+                    items: { type: "string" },
+                    description: "What they should improve",
+                  },
+                  next_question_reasoning: {
+                    type: "string",
+                    description:
+                      "What gap in their answer are you probing next, or what new angle will you explore? (1-2 sentences)",
+                  },
+                  nextQuestion: {
+                    type: "string",
+                    description:
+                      "Your next question. MUST be under 25 words. Focus on ONE specific thing. Sound natural and conversational.",
+                  },
                 },
+                required: ["score", "topic", "assessment", "next_question_reasoning", "nextQuestion"],
+                additionalProperties: false,
               },
             },
-          ],
-          tool_choice: { type: "function", function: { name: "assess_response" } },
-        }),
-      }
-    );
+          },
+        ],
+        tool_choice: { type: "function", function: { name: "assess_response" } },
+      }),
+    });
 
     if (!aiResponse.ok) {
       const status = aiResponse.status;
       const errorText = await aiResponse.text();
       console.error("AI gateway error:", status, errorText);
-      
+
       if (status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limit exceeded. Please try again later." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return new Response(JSON.stringify({ error: "Rate limit exceeded. Please try again later." }), {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
       if (status === 402) {
-        return new Response(
-          JSON.stringify({ error: "AI credits exhausted. Please add funds." }),
-          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return new Response(JSON.stringify({ error: "AI credits exhausted. Please add funds." }), {
+          status: 402,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
       throw new Error(`AI gateway error: ${status} - ${errorText}`);
     }
@@ -427,11 +440,7 @@ Assess this response and prepare your next question. Remember: ONE topic per que
     // Save response to database with prompts and topic for visibility
     if (sessionId) {
       // Get the session to find user and organization info
-      const { data: session } = await supabase
-        .from("practice_sessions")
-        .select("user_id")
-        .eq("id", sessionId)
-        .single();
+      const { data: session } = await supabase.from("practice_sessions").select("user_id").eq("id", sessionId).single();
 
       let questionId = null;
 
@@ -467,7 +476,7 @@ Assess this response and prepare your next question. Remember: ONE topic per que
               esg: "esg",
               macro: "macro",
               strategy: "strategy",
-              other: "other"
+              other: "other",
             };
             const dbTopic = topicMap[result.topic] || "other";
 
@@ -530,7 +539,7 @@ Assess this response and prepare your next question. Remember: ONE topic per que
       }),
       {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
+      },
     );
   } catch (error) {
     console.error("Practice session error:", error);
@@ -541,7 +550,7 @@ Assess this response and prepare your next question. Remember: ONE topic per que
       {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
+      },
     );
   }
 });
