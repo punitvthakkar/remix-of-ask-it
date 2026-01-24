@@ -25,9 +25,10 @@ import { Button } from '@/components/ui/button';
 import {
   LayoutDashboard,
   Calendar,
-  Library,
-  BarChart3,
+  FileText,
+  HelpCircle,
   Users,
+  BarChart3,
   Settings,
   LogOut,
   ChevronUp,
@@ -37,7 +38,9 @@ import { cn } from '@/lib/utils';
 const navItems = [
   { path: '/ir', label: 'Dashboard', icon: LayoutDashboard, exact: true, tourId: 'nav-dashboard' },
   { path: '/ir/events', label: 'Events', icon: Calendar, tourId: 'nav-events' },
-  { path: '/ir/library', label: 'Library', icon: Library, tourId: 'nav-library' },
+  { path: '/ir/documents', label: 'Documents', icon: FileText, tourId: 'nav-documents' },
+  { path: '/ir/questions', label: 'Q&A Bank', icon: HelpCircle, tourId: 'nav-questions' },
+  { path: '/ir/personas', label: 'Personas', icon: Users, tourId: 'nav-personas' },
   { path: '/ir/analytics', label: 'Analytics', icon: BarChart3, tourId: 'nav-analytics' },
   { path: '/ir/team', label: 'Team', icon: Users, tourId: 'nav-team' },
   { path: '/ir/settings', label: 'Settings', icon: Settings, tourId: 'nav-settings' },
