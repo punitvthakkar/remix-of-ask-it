@@ -53,18 +53,26 @@ export function IRDashboard() {
     queryKey: ['sessions-count', orgId],
     queryFn: async () => {
       if (!orgId) return 0;
-      // Get all completed sessions for users in this org
-      const { data, error } = await supabase
+      // First get all user_ids in this org
+      const { data: orgUsers, error: usersError } = await supabase
+        .from('profiles')
+        .select('user_id')
+        .eq('organization_id', orgId);
+      
+      if (usersError) throw usersError;
+      if (!orgUsers || orgUsers.length === 0) return 0;
+
+      const userIds = orgUsers.map(u => u.user_id);
+      
+      // Then count completed sessions for those users
+      const { count, error } = await supabase
         .from('practice_sessions')
-        .select('id, profiles!inner(organization_id)')
+        .select('*', { count: 'exact', head: true })
+        .in('user_id', userIds)
         .eq('status', 'completed');
       
       if (error) throw error;
-      // Filter by org
-      const orgSessions = data?.filter(
-        (s: any) => s.profiles?.organization_id === orgId
-      ) || [];
-      return orgSessions.length;
+      return count || 0;
     },
     enabled: !!orgId,
   });
