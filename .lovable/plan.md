@@ -1,250 +1,192 @@
 
-# Plan: Document-Grounded AI Question Generation
 
-## Summary
+# Fix PDF Text Extraction in Edge Function
 
-Transform the practice session from generating generic AI questions to generating **context-aware questions** based on:
-1. **Company documents** (earnings decks, investor materials, financial data)
-2. **Analyst persona traits** (behavioral profile)
-3. **Analyst's actual past questions** (extracted from transcripts)
+## Problem Analysis
 
-**AI Model**: GPT-5.2 via Lovable AI Gateway (50,000 token context window)
+The `extract-document` edge function uses a naive regex-based PDF parser that **completely fails** to extract actual document content. Here's what's happening:
+
+**Current Broken Flow:**
+1. PDF is downloaded from Supabase Storage
+2. The `extractTextFromPdf` function tries to find text using regex patterns:
+   - Looks for `stream...endstream` blocks
+   - Searches for `BT...ET` text operators
+   - Falls back to matching any ASCII characters 20+ chars long
+3. Modern PDFs use **compressed streams** (FlateDecode/zlib) which appear as binary gibberish
+4. The fallback captures **PDF metadata and XMP blocks** instead of actual content
+5. GPT-5.2 receives garbage like `/CreationDate`, `<rdf:RDF>`, and binary fragments
+6. GPT correctly identifies it cannot extract financial data and says so in the summary
+
+**Evidence from Database:**
+```
+extracted_preview: !22222222... /CreationDate(D:20251119115724+01'00') 
+                   <rdf:RDF xmlns:rdf="..."><pdf:Producer>Microsoft Word 2019...
+
+summary_preview: "I can't analyze the actual financial content...it's PDF/XMP metadata 
+                  and binary header fragments, not the readable body text"
+```
 
 ---
 
-## Current State vs. Target State
+## Solution
 
-```text
-CURRENT FLOW:
-+------------------+     +-------------------+     +-------------------+
-|  Executive picks |     | Edge function     |     | AI generates      |
-|  persona only    | --> | sends persona     | --> | GENERIC question  |
-|                  |     | traits ONLY       |     | (no company data) |
-+------------------+     +-------------------+     +-------------------+
-
-TARGET FLOW:
-+------------------+     +-------------------+     +-------------------+
-|  Executive picks |     | Edge function     |     | AI generates      |
-|  persona + event | --> | sends:            | --> | GROUNDED question |
-|                  |     | - Document text   |     | referencing actual|
-|                  |     | - Persona traits  |     | company metrics   |
-|                  |     | - Past questions  |     | in persona's voice|
-+------------------+     +-------------------+     +-------------------+
-```
+Replace the broken regex parser with **`pdfjs-serverless`** - a library specifically designed for Deno/edge environments that properly handles:
+- Compressed streams (FlateDecode)
+- Font encoding and Unicode mapping
+- Multi-page documents
+- Text positioning and ordering
 
 ---
 
 ## Implementation Steps
 
-### Step 1: Add Event Selection to Practice Flow
+### Step 1: Rewrite PDF Extraction Function
 
-**File**: `src/pages/exec/PracticeModePage.tsx`
+Replace the entire `extractTextFromPdf` function in `supabase/functions/extract-document/index.ts` with a proper implementation using `pdfjs-serverless`:
 
-Add a third step where executives pick which **event** they want to practice for. This links the session to uploaded materials.
+```typescript
+import { getDocument } from "https://esm.sh/pdfjs-serverless@0.5.1";
 
-- Add event selector dropdown after persona selection
-- Query upcoming events that have materials attached
-- Pass `eventId` to the session page URL
+async function extractTextFromPdf(pdfArrayBuffer: ArrayBuffer): Promise<string> {
+  const data = new Uint8Array(pdfArrayBuffer);
+  const doc = await getDocument({ data, useSystemFonts: true }).promise;
+  
+  const textParts: string[] = [];
+  
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const textContent = await page.getTextContent();
+    const pageText = textContent.items
+      .map((item: any) => item.str)
+      .join(' ');
+    textParts.push(pageText);
+  }
+  
+  return textParts.join('\n\n');
+}
+```
 
----
+### Step 2: Add Error Handling for Edge Cases
 
-### Step 2: Store Extracted Document Content
+Handle PDFs that are:
+- Password protected
+- Image-only (scanned documents)
+- Corrupted
 
-**Database Changes**:
+```typescript
+async function extractTextFromPdf(pdfArrayBuffer: ArrayBuffer): Promise<string> {
+  try {
+    const data = new Uint8Array(pdfArrayBuffer);
+    const doc = await getDocument({ data, useSystemFonts: true }).promise;
+    
+    const textParts: string[] = [];
+    const totalPages = Math.min(doc.numPages, 50); // Limit to 50 pages
+    
+    for (let i = 1; i <= totalPages; i++) {
+      const page = await doc.getPage(i);
+      const textContent = await page.getTextContent();
+      const pageText = textContent.items
+        .filter((item: any) => item.str && item.str.trim())
+        .map((item: any) => item.str)
+        .join(' ');
+      
+      if (pageText.trim()) {
+        textParts.push(`[Page ${i}]\n${pageText}`);
+      }
+    }
+    
+    const result = textParts.join('\n\n');
+    
+    if (result.trim().length < 100) {
+      throw new Error("PDF appears to be image-based or contains no extractable text");
+    }
+    
+    return result;
+  } catch (error) {
+    console.error("PDF extraction error:", error);
+    throw new Error(`Failed to extract PDF text: ${error.message}`);
+  }
+}
+```
 
-Create a new table `document_content` to cache extracted text:
+### Step 3: Update Edge Function Entry Point
+
+Update the main handler to properly report extraction failures:
+
+```typescript
+// In the main serve() handler, after extraction attempt:
+if (!extractedText || extractedText.trim().length < 100) {
+  // Store the failure in database so we don't retry repeatedly
+  await supabase
+    .from("document_content")
+    .upsert({
+      material_id: materialId,
+      extracted_text: "",
+      summary: "EXTRACTION_FAILED: Could not extract readable text. The PDF may be image-based, encrypted, or corrupted.",
+      token_count: 0,
+    });
+
+  return new Response(
+    JSON.stringify({ 
+      error: "Could not extract readable text from document",
+      extractedText: "",
+      summary: ""
+    }),
+    { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+  );
+}
+```
+
+### Step 4: Clear Corrupted Cache Data
+
+Run a database cleanup to remove the garbage data that was stored:
 
 ```sql
-CREATE TABLE document_content (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  material_id UUID REFERENCES event_materials(id) ON DELETE CASCADE,
-  extracted_text TEXT NOT NULL,
-  token_count INTEGER,
-  created_at TIMESTAMPTZ DEFAULT now()
-);
+DELETE FROM document_content 
+WHERE summary LIKE '%I can''t analyze the actual%' 
+   OR summary LIKE '%PDF/XMP metadata%'
+   OR extracted_text LIKE '%22222222%';
 ```
 
-This avoids re-extracting PDFs on every practice session.
+### Step 5: Deploy and Test
 
----
-
-### Step 3: Store Analyst Past Questions
-
-**Database Changes**:
-
-Add a column to `personas` to store sample questions extracted from transcripts:
-
-```sql
-ALTER TABLE personas 
-ADD COLUMN sample_questions JSONB DEFAULT '[]';
-```
-
-This stores an array of actual questions the analyst asked (extracted during transcript analysis).
-
----
-
-### Step 4: Update Transcript Analyzer to Extract Questions
-
-**File**: `supabase/functions/analyze-transcript/index.ts`
-
-Modify the AI prompt to also extract the **exact questions** each analyst asked:
-
-- Add to output schema: `sampleQuestions: string[]` (3-5 verbatim questions)
-- These become the "voice reference" for question generation
-
-**File**: `src/components/personas/TranscriptAnalyzer.tsx`
-
-When saving a persona, also save the extracted `sampleQuestions` to the new column.
-
----
-
-### Step 5: Create Document Extraction Edge Function
-
-**New file**: `supabase/functions/extract-document/index.ts`
-
-Purpose: Extract and summarize document content for the AI context window.
-
-Process:
-1. Receive `materialId` and file URL
-2. Download file from Supabase storage
-3. Extract text (PDF support using a library)
-4. Use GPT-5.2 to create a **dense summary** focusing on:
-   - Key financial metrics and changes
-   - Forward guidance and targets
-   - Risk factors and challenges
-   - Strategic initiatives
-5. Store extracted summary in `document_content` table
-6. Return summary (max ~20,000 tokens to leave room for prompt)
-
----
-
-### Step 6: Update Practice Session Edge Function
-
-**File**: `supabase/functions/practice-session/index.ts`
-
-Major changes:
-
-1. **Accept new parameters**: `eventId`, `documentContext`, `sampleQuestions`
-
-2. **Switch to GPT-5.2**:
-   ```typescript
-   model: "openai/gpt-5.2"
-   ```
-
-3. **Enhanced system prompt** incorporating:
-   - Persona behavioral traits (existing)
-   - Company document context (new, up to 40K tokens)
-   - Sample questions as "voice reference" (new)
-
-4. **New prompt structure**:
-   ```text
-   You are [Analyst Name] from [Firm], an investor analyst with these traits:
-   - Aggressiveness: X/10
-   - Skepticism: X/10
-   - Focus areas: [areas]
-   - Communication style: [style]
-   
-   REFERENCE: Here are actual questions you have asked in the past:
-   1. "[verbatim question 1]"
-   2. "[verbatim question 2]"
-   3. "[verbatim question 3]"
-   
-   embody this style of framing your thoughts to pose your questions.
-   
-   COMPANY CONTEXT (from their investor materials):
-   [<20,000 tokens of document summary]
-   
-   Generate a question that:
-   - References SPECIFIC numbers from the documents
-   - Matches your past questioning style
-   - Probes based on your focus areas
-   - Reflects your aggressiveness level
-   ```
-
----
-
-### Step 7: Update Frontend Session Page
-
-**File**: `src/pages/exec/PracticeSessionPage.tsx`
-
-1. Read `eventId` from URL parameters
-2. Fetch event materials and their extracted content
-3. Fetch persona's `sample_questions`
-4. Pass all context to the edge function when starting/continuing session
-
----
-
-## Data Flow Diagram
-
-```text
-+-------------------+
-|  IR Team uploads  |
-|  earnings deck    |
-+--------+----------+
-         |
-         v
-+-------------------+      +---------------------+
-| extract-document  | ---> | document_content    |
-| edge function     |      | (extracted summary) |
-+-------------------+      +---------------------+
-                                    |
-                                    |
-+-------------------+               |
-|  IR Team uploads  |               |
-|  transcript       |               |
-+--------+----------+               |
-         |                          |
-         v                          |
-+-------------------+               |
-| analyze-transcript| --> personas.sample_questions
-| edge function     |               |
-+-------------------+               |
-                                    |
-                                    v
-                           +-------------------+
-                           | practice-session  |
-                           | edge function     | <-- GPT-5.2
-                           | (combines all)    |     50K context
-                           +-------------------+
-                                    |
-                                    v
-                           +-------------------+
-                           | Grounded question |
-                           | in analyst voice  |
-                           +-------------------+
-```
+1. Deploy the updated edge function
+2. Clear the cached garbage data from `document_content`
+3. Re-upload or force-refresh a PDF document
+4. Start a new practice session and verify the questions reference actual document content
 
 ---
 
 ## Technical Details
 
-### GPT-5.2 Configuration
-- Model: `openai/gpt-5.2` (via Lovable AI Gateway)
-- Context allocation:
-  - System prompt: ~500 tokens
-  - Document summary: ~20,000 tokens
-  - Sample questions: ~500 tokens
-  - Conversation history: ~8,000 tokens
-  - Response: ~1,000 tokens
+**Library Choice: `pdfjs-serverless`**
+- Version: 0.5.1 (latest stable)
+- Import: `https://esm.sh/pdfjs-serverless@0.5.1`
+- Specifically designed for serverless environments (no worker threads required)
+- Based on Mozilla's pdf.js with adaptations for edge runtimes
 
-### Document Processing Strategy
-- Extract full text from PDFs
-- Use GPT-5.2 to create information-dense summary
-- Focus on extractable facts: numbers, percentages, guidance, risks
-- Store both raw text and summary for flexibility
+**Why the Original Approach Failed:**
+1. PDF text is stored in **compressed streams** using FlateDecode (zlib)
+2. Raw regex cannot decompress zlib-encoded data
+3. The fallback regex matched metadata blocks that happen to be uncompressed
+4. Result: XMP metadata, font definitions, and binary fragments instead of document text
+
+**Performance Considerations:**
+- Page limit: 50 pages max to prevent timeouts
+- Character limit: 80,000 chars before truncation for AI input
+- Token estimation: ~4 chars per token
+- remove unimportant data like disclaimers etc before sending to AI
 
 ---
 
-## Files to Create
-1. `supabase/functions/extract-document/index.ts` - Document extraction and summarization
-
 ## Files to Modify
-1. `src/pages/exec/PracticeModePage.tsx` - Add event selection step
-2. `src/pages/exec/PracticeSessionPage.tsx` - Pass document context to edge function
-3. `supabase/functions/practice-session/index.ts` - Enhanced prompt with GPT-5.2
-4. `supabase/functions/analyze-transcript/index.ts` - Extract sample questions
-5. `src/components/personas/TranscriptAnalyzer.tsx` - Save sample questions
 
-## Database Changes
-1. New table: `document_content`
-2. New column: `personas.sample_questions`
+| File | Change |
+|------|--------|
+| `supabase/functions/extract-document/index.ts` | Replace PDF extraction with pdfjs-serverless |
+| Database: `document_content` table | Delete corrupted cached entries |
+
+
+# Solve the issue of no reference data for pregenerated personas
+
+pregenerated personas don't have any reference questions from their past, have no supporting evidence that custom personas get from their past transcripts. so this information needs to be added based on the personality for all pregenerated personas as well.
