@@ -79,6 +79,21 @@ export function PersonaCard({ persona, onClick, selected, compact, onUpdateFromT
     );
   }
 
+  // Parse description into thesis and coaching note (separated by "..")
+  const parseDescription = (desc: string | null | undefined) => {
+    if (!desc) return { thesis: null, coaching: null };
+    const parts = desc.split('..');
+    if (parts.length >= 2) {
+      return {
+        thesis: parts[0].trim(),
+        coaching: parts.slice(1).join('..').trim()
+      };
+    }
+    return { thesis: desc, coaching: null };
+  };
+
+  const { thesis, coaching } = parseDescription(persona.description);
+
   return (
     <Card
       className={cn(
@@ -105,9 +120,14 @@ export function PersonaCard({ persona, onClick, selected, compact, onUpdateFromT
                 </Badge>
               )}
             </div>
-            {persona.description && (
-              <p className="text-sm text-muted-foreground line-clamp-2 mt-1">
-                {persona.description}
+            {thesis && (
+              <p className="text-sm text-muted-foreground mt-1">
+                {thesis}
+              </p>
+            )}
+            {coaching && (
+              <p className="text-xs text-primary/80 mt-2 italic border-l-2 border-primary/30 pl-2">
+                💡 {coaching}
               </p>
             )}
           </div>
