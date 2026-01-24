@@ -426,8 +426,78 @@ Assess this response and prepare your next question. Remember: ONE topic per que
 
     // Save response to database with prompts and topic for visibility
     if (sessionId) {
+      // Get the session to find user and organization info
+      const { data: session } = await supabase
+        .from("practice_sessions")
+        .select("user_id")
+        .eq("id", sessionId)
+        .single();
+
+      let questionId = null;
+
+      if (session?.user_id && questionText) {
+        // Get user's organization
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("organization_id")
+          .eq("user_id", session.user_id)
+          .single();
+
+        if (profile?.organization_id) {
+          // Check if this question already exists in the question bank
+          const { data: existingQuestion } = await supabase
+            .from("questions")
+            .select("id")
+            .eq("organization_id", profile.organization_id)
+            .eq("question_text", questionText)
+            .maybeSingle();
+
+          if (existingQuestion) {
+            // Use existing question ID
+            questionId = existingQuestion.id;
+          } else {
+            // Map AI topic to database topic_category enum
+            const topicMap: Record<string, string> = {
+              guidance: "guidance",
+              margins: "margins",
+              growth: "growth",
+              capital_allocation: "capital_allocation",
+              competitive: "competitive",
+              regulatory: "regulatory",
+              esg: "esg",
+              macro: "macro",
+              strategy: "strategy",
+              other: "other"
+            };
+            const dbTopic = topicMap[result.topic] || "other";
+
+            // Auto-add question to the question bank
+            const { data: newQuestion, error: insertError } = await supabase
+              .from("questions")
+              .insert({
+                question_text: questionText,
+                topic: dbTopic,
+                priority: "medium",
+                source: `AI-generated (Practice Session)`,
+                organization_id: profile.organization_id,
+                created_by: session.user_id,
+              })
+              .select("id")
+              .single();
+
+            if (!insertError && newQuestion) {
+              questionId = newQuestion.id;
+              console.log("Auto-added question to bank:", questionId);
+            } else {
+              console.error("Failed to auto-add question:", insertError);
+            }
+          }
+        }
+      }
+
       await supabase.from("session_responses").insert({
         session_id: sessionId,
+        question_id: questionId,
         question_text: questionText,
         response_text: userResponse,
         score: result.score,
