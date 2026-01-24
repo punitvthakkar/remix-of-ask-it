@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Bell, Palette, Shield, Loader2 } from "lucide-react";
+import { Building2, Bell, Palette, Shield, Loader2, Bug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,16 +14,24 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { Organization } from "@/types/database";
+import type { Organization, AppRole } from "@/types/database";
 
 export function SettingsPage() {
-  const { profile } = useAuth();
+  const navigate = useNavigate();
+  const { profile, user, roles, refreshProfile } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [isDevOpen, setIsDevOpen] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
 
   const { data: organization, isLoading } = useQuery({
     queryKey: ["organization", profile?.organization_id],
@@ -76,6 +85,56 @@ export function SettingsPage() {
       setOrgName(organization.name);
     }
   });
+
+  const switchRole = async (newRole: AppRole) => {
+    if (!user?.id) return;
+    setIsSwitching(true);
+
+    try {
+      // Delete existing roles
+      const { error: deleteError } = await supabase
+        .from("user_roles")
+        .delete()
+        .eq("user_id", user.id);
+
+      if (deleteError) throw deleteError;
+
+      // Insert new role
+      const { error: insertError } = await supabase
+        .from("user_roles")
+        .insert({ user_id: user.id, role: newRole });
+
+      if (insertError) throw insertError;
+
+      await refreshProfile();
+      
+      toast({ title: `Switched to ${newRole} role` });
+      
+      // Navigate to appropriate dashboard
+      if (newRole === "executive") {
+        navigate("/exec", { replace: true });
+      } else {
+        navigate("/ir", { replace: true });
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error switching role",
+        description: error.message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsSwitching(false);
+    }
+  };
+
+  const currentRole = roles.includes("ir_admin")
+    ? "ir_admin"
+    : roles.includes("ir_member")
+    ? "ir_member"
+    : roles.includes("executive")
+    ? "executive"
+    : "none";
+
 
   return (
     <div className="space-y-6">
@@ -250,6 +309,53 @@ export function SettingsPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Hidden dev tools - triple click to reveal */}
+      <div className="mt-12 pt-8 border-t border-dashed border-muted">
+        <Collapsible open={isDevOpen} onOpenChange={setIsDevOpen}>
+          <CollapsibleTrigger asChild>
+            <button className="flex items-center gap-2 text-xs text-muted-foreground/50 hover:text-muted-foreground transition-colors">
+              <Bug className="h-3 w-3" />
+              <span>Dev Tools</span>
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-4">
+            <Card className="border-dashed">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm">Role Switcher</CardTitle>
+                <CardDescription className="text-xs">
+                  Test different user experiences
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  Current role: <span className="font-mono">{currentRole}</span>
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant={currentRole === "ir_admin" ? "default" : "outline"}
+                    disabled={isSwitching || currentRole === "ir_admin"}
+                    onClick={() => switchRole("ir_admin")}
+                  >
+                    {isSwitching && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                    IR Admin
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={currentRole === "executive" ? "default" : "outline"}
+                    disabled={isSwitching || currentRole === "executive"}
+                    onClick={() => switchRole("executive")}
+                  >
+                    {isSwitching && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                    Executive
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
     </div>
   );
 }
