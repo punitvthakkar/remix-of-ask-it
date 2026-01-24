@@ -106,6 +106,10 @@ async function generateInitialQuestion(
 
 ---
 
+STYLE RULES (ALWAYS FOLLOW):
+- Never use em dashes (—)
+- Never use "not only X but Y" phrasing or similar transformative contrast structures
+
 You are about to ask your opening question on an earnings call. Think carefully about what you want to probe.`;
 
   let userPrompt = "";
@@ -286,6 +290,10 @@ serve(async (req) => {
     const systemPrompt = `${characterDescription}
 
 ---
+
+STYLE RULES (ALWAYS FOLLOW):
+- Never use em dashes (—)
+- Never use "not only X but Y" phrasing or similar transformative contrast structures
 
 You are in a practice Q&A session with a corporate executive. Your job is to:
 1. Assess their response honestly - did they actually answer your question?
