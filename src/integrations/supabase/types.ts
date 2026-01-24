@@ -352,7 +352,9 @@ export type Database = {
           duration_seconds: number | null
           event_id: string | null
           id: string
+          initial_prompt: string | null
           overall_score: number | null
+          persona_description: string | null
           persona_id: string | null
           session_type: string
           started_at: string
@@ -366,7 +368,9 @@ export type Database = {
           duration_seconds?: number | null
           event_id?: string | null
           id?: string
+          initial_prompt?: string | null
           overall_score?: number | null
+          persona_description?: string | null
           persona_id?: string | null
           session_type?: string
           started_at?: string
@@ -380,7 +384,9 @@ export type Database = {
           duration_seconds?: number | null
           event_id?: string | null
           id?: string
+          initial_prompt?: string | null
           overall_score?: number | null
+          persona_description?: string | null
           persona_id?: string | null
           session_type?: string
           started_at?: string
@@ -578,6 +584,8 @@ export type Database = {
           response_text: string | null
           score: number | null
           session_id: string
+          system_prompt: string | null
+          user_prompt: string | null
         }
         Insert: {
           ai_feedback?: Json | null
@@ -590,6 +598,8 @@ export type Database = {
           response_text?: string | null
           score?: number | null
           session_id: string
+          system_prompt?: string | null
+          user_prompt?: string | null
         }
         Update: {
           ai_feedback?: Json | null
@@ -602,6 +612,8 @@ export type Database = {
           response_text?: string | null
           score?: number | null
           session_id?: string
+          system_prompt?: string | null
+          user_prompt?: string | null
         }
         Relationships: [
           {
