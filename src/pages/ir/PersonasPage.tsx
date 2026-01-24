@@ -74,18 +74,13 @@ export function PersonasPage() {
           />
         </div>
         <Button
-          variant="outline"
           onClick={() => {
             setSelectedPersonaForUpdate(null);
             setAnalyzerOpen(true);
           }}
         >
           <Sparkles className="mr-2 h-4 w-4" />
-          From Transcript
-        </Button>
-        <Button>
-          <Plus className="mr-2 h-4 w-4" />
-          Create Persona
+          Create Persona from Transcript
         </Button>
       </div>
 
@@ -143,22 +138,15 @@ export function PersonasPage() {
               title="No custom personas"
               description="Create your own AI investor personas or extract them from transcripts"
               action={
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setSelectedPersonaForUpdate(null);
-                      setAnalyzerOpen(true);
-                    }}
-                  >
-                    <Sparkles className="mr-2 h-4 w-4" />
-                    From Transcript
-                  </Button>
-                  <Button>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create Persona
-                  </Button>
-                </div>
+                <Button
+                  onClick={() => {
+                    setSelectedPersonaForUpdate(null);
+                    setAnalyzerOpen(true);
+                  }}
+                >
+                  <Sparkles className="mr-2 h-4 w-4" />
+                  Create Persona from Transcript
+                </Button>
               }
             />
           )}
