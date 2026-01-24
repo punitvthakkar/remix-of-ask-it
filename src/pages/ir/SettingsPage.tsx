@@ -147,7 +147,11 @@ export function SettingsPage() {
   };
 
   const restartTourNow = () => {
-    startTour("ir-dashboard", IR_DASHBOARD_TOUR);
+    navigate("/ir");
+    // Small delay to ensure navigation completes before tour starts
+    setTimeout(() => {
+      startTour("ir-dashboard", IR_DASHBOARD_TOUR);
+    }, 100);
   };
   return (
     <div className="space-y-6">
