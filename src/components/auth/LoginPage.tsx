@@ -21,7 +21,7 @@ export function LoginPage() {
 
   // Redirect if already logged in
   useEffect(() => {
-    if (user && !authLoading && roles.length > 0) {
+    if (user && !authLoading) {
       const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
       
       if (from) {
@@ -31,6 +31,7 @@ export function LoginPage() {
       } else if (roles.includes('executive')) {
         navigate('/exec', { replace: true });
       } else {
+        // New users or users without roles go to onboarding
         navigate('/onboarding', { replace: true });
       }
     }
