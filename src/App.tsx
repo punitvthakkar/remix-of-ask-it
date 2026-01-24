@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { TourProvider, TourSpotlight } from "@/components/tour";
 import { RoleGuard } from "@/components/auth/RoleGuard";
 import { LoginPage } from "@/components/auth/LoginPage";
 import { AuthCallback } from "@/components/auth/AuthCallback";
@@ -33,58 +34,61 @@ const queryClient = new QueryClient();
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
-      <TooltipProvider>
-        <Toaster />
-        <Sonner />
-        <BrowserRouter>
-          <Routes>
-            {/* Public routes */}
-            <Route path="/" element={<Navigate to="/login" replace />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/auth/callback" element={<AuthCallback />} />
-            <Route path="/onboarding" element={
-              <RoleGuard requireAuth={true}>
-                <OnboardingPage />
-              </RoleGuard>
-            } />
+      <TourProvider>
+        <TooltipProvider>
+          <Toaster />
+          <Sonner />
+          <TourSpotlight />
+          <BrowserRouter>
+            <Routes>
+              {/* Public routes */}
+              <Route path="/" element={<Navigate to="/login" replace />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/auth/callback" element={<AuthCallback />} />
+              <Route path="/onboarding" element={
+                <RoleGuard requireAuth={true}>
+                  <OnboardingPage />
+                </RoleGuard>
+              } />
 
-            {/* IR Command Center routes */}
-            <Route path="/ir" element={
-              <RoleGuard allowedRoles={['ir_admin', 'ir_member']}>
-                <IRLayout />
-              </RoleGuard>
-            }>
-              <Route index element={<IRDashboard />} />
-              <Route path="events" element={<EventsPage />} />
-              <Route path="events/new" element={<CreateEventPage />} />
-              <Route path="events/:id" element={<EventDetailPage />} />
-              <Route path="library" element={<LibraryPage />}>
-                <Route index element={<DocumentsPage />} />
-                <Route path="questions" element={<QuestionsPage />} />
-                <Route path="personas" element={<PersonasPage />} />
+              {/* IR Command Center routes */}
+              <Route path="/ir" element={
+                <RoleGuard allowedRoles={['ir_admin', 'ir_member']}>
+                  <IRLayout />
+                </RoleGuard>
+              }>
+                <Route index element={<IRDashboard />} />
+                <Route path="events" element={<EventsPage />} />
+                <Route path="events/new" element={<CreateEventPage />} />
+                <Route path="events/:id" element={<EventDetailPage />} />
+                <Route path="library" element={<LibraryPage />}>
+                  <Route index element={<DocumentsPage />} />
+                  <Route path="questions" element={<QuestionsPage />} />
+                  <Route path="personas" element={<PersonasPage />} />
+                </Route>
+                <Route path="analytics" element={<AnalyticsPage />} />
+                <Route path="team" element={<TeamPage />} />
+                <Route path="settings" element={<SettingsPage />} />
               </Route>
-              <Route path="analytics" element={<AnalyticsPage />} />
-              <Route path="team" element={<TeamPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-            </Route>
 
-            {/* Executive Practice Suite routes */}
-            <Route path="/exec" element={
-              <RoleGuard allowedRoles={['executive']}>
-                <ExecLayout />
-              </RoleGuard>
-            }>
-              <Route index element={<ExecHome />} />
-              <Route path="practice" element={<PracticeModePage />} />
-              <Route path="practice/session" element={<PracticeSessionPage />} />
-              <Route path="materials" element={<MaterialsPage />} />
-              <Route path="progress" element={<ProgressPage />} />
-            </Route>
+              {/* Executive Practice Suite routes */}
+              <Route path="/exec" element={
+                <RoleGuard allowedRoles={['executive']}>
+                  <ExecLayout />
+                </RoleGuard>
+              }>
+                <Route index element={<ExecHome />} />
+                <Route path="practice" element={<PracticeModePage />} />
+                <Route path="practice/session" element={<PracticeSessionPage />} />
+                <Route path="materials" element={<MaterialsPage />} />
+                <Route path="progress" element={<ProgressPage />} />
+              </Route>
 
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-      </TooltipProvider>
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </TooltipProvider>
+      </TourProvider>
     </AuthProvider>
   </QueryClientProvider>
 );

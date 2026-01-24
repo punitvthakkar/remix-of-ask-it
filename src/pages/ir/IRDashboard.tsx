@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/shared/EmptyState';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Calendar, Plus, Users, FileText, TrendingUp } from 'lucide-react';
 import { Event } from '@/types/database';
+import { TourTrigger, IR_DASHBOARD_TOUR } from '@/components/tour';
 
 export function IRDashboard() {
   const navigate = useNavigate();
@@ -87,19 +88,21 @@ export function IRDashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <TourTrigger tourId="ir-dashboard" steps={IR_DASHBOARD_TOUR} />
+      
+      <div className="flex items-center justify-between" data-tour="ir-header">
         <div>
           <h1 className="text-2xl font-bold">IR Command Center</h1>
           <p className="text-muted-foreground">Manage investor events and executive preparation</p>
         </div>
-        <Button onClick={() => navigate('/ir/events/new')}>
+        <Button onClick={() => navigate('/ir/events/new')} data-tour="new-event-btn">
           <Plus className="mr-2 h-4 w-4" />
           New Event
         </Button>
       </div>
 
       {/* Quick Stats */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-4" data-tour="stats-cards">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Upcoming Events</CardTitle>

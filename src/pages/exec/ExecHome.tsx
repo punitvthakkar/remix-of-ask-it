@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Mic, Calendar, TrendingUp, Clock } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
 import { Event } from '@/types/database';
+import { TourTrigger, EXEC_HOME_TOUR } from '@/components/tour';
 
 export function ExecHome() {
   const navigate = useNavigate();
@@ -35,7 +36,9 @@ export function ExecHome() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
-      <div className="text-center">
+      <TourTrigger tourId="exec-home" steps={EXEC_HOME_TOUR} />
+      
+      <div className="text-center" data-tour="exec-header">
         <h1 className="text-2xl font-bold">Welcome back, {profile?.full_name?.split(' ')[0] || 'there'}!</h1>
         <p className="text-muted-foreground mt-1">Ready to prepare for your next investor meeting?</p>
       </div>
@@ -44,7 +47,7 @@ export function ExecHome() {
       {isLoading ? (
         <Skeleton className="h-48" />
       ) : nextEvent ? (
-        <Card className="border-primary">
+        <Card className="border-primary" data-tour="next-event">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
@@ -85,13 +88,21 @@ export function ExecHome() {
 
       {/* Quick Actions */}
       <div className="grid grid-cols-2 gap-4">
-        <Card className="cursor-pointer hover:border-primary transition-colors" onClick={() => navigate('/exec/practice')}>
+        <Card 
+          className="cursor-pointer hover:border-primary transition-colors" 
+          onClick={() => navigate('/exec/practice')}
+          data-tour="practice-card"
+        >
           <CardContent className="py-6 text-center">
             <Mic className="mx-auto h-8 w-8 text-primary" />
             <p className="mt-2 font-medium">Practice</p>
           </CardContent>
         </Card>
-        <Card className="cursor-pointer hover:border-primary transition-colors" onClick={() => navigate('/exec/progress')}>
+        <Card 
+          className="cursor-pointer hover:border-primary transition-colors" 
+          onClick={() => navigate('/exec/progress')}
+          data-tour="progress-card"
+        >
           <CardContent className="py-6 text-center">
             <TrendingUp className="mx-auto h-8 w-8 text-primary" />
             <p className="mt-2 font-medium">View Progress</p>
