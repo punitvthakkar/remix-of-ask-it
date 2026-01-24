@@ -53,18 +53,42 @@ export function PersonaDetailDialog({
   
   // Form state
   const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [thesis, setThesis] = useState('');
+  const [coachingNote, setCoachingNote] = useState('');
   const [aggressiveness, setAggressiveness] = useState(5);
   const [skepticism, setSkepticism] = useState(5);
   const [followUpPersistence, setFollowUpPersistence] = useState(5);
   const [style, setStyle] = useState('');
   const [focusAreas, setFocusAreas] = useState<string[]>([]);
 
+  // Parse description into thesis and coaching note
+  const parseDescription = (desc: string | null | undefined) => {
+    if (!desc) return { thesis: '', coaching: '' };
+    const parts = desc.split('..');
+    if (parts.length >= 2) {
+      return {
+        thesis: parts[0].trim(),
+        coaching: parts.slice(1).join('..').trim()
+      };
+    }
+    return { thesis: desc, coaching: '' };
+  };
+
+  // Combine thesis and coaching back to description
+  const combineDescription = (thesis: string, coaching: string) => {
+    if (coaching.trim()) {
+      return `${thesis.trim()}.. ${coaching.trim()}`;
+    }
+    return thesis.trim();
+  };
+
   // Reset form when persona changes
   useEffect(() => {
     if (persona) {
       setName(persona.name);
-      setDescription(persona.description || '');
+      const parsed = parseDescription(persona.description);
+      setThesis(parsed.thesis);
+      setCoachingNote(parsed.coaching);
       setAggressiveness(persona.traits.aggressiveness);
       setSkepticism(persona.traits.skepticism);
       setFollowUpPersistence(persona.traits.follow_up_persistence);
@@ -90,7 +114,7 @@ export function PersonaDetailDialog({
         .from('personas')
         .update({
           name,
-          description,
+          description: combineDescription(thesis, coachingNote),
           traits: JSON.parse(JSON.stringify(updatedTraits)),
           updated_at: new Date().toISOString(),
         })
@@ -164,7 +188,9 @@ export function PersonaDetailDialog({
   const handleCancel = () => {
     if (persona) {
       setName(persona.name);
-      setDescription(persona.description || '');
+      const parsed = parseDescription(persona.description);
+      setThesis(parsed.thesis);
+      setCoachingNote(parsed.coaching);
       setAggressiveness(persona.traits.aggressiveness);
       setSkepticism(persona.traits.skepticism);
       setFollowUpPersistence(persona.traits.follow_up_persistence);
@@ -243,21 +269,31 @@ export function PersonaDetailDialog({
                 </DialogTitle>
               )}
               {isEditing ? (
-                <div className="space-y-2 mt-2">
-                  <Label className="text-xs text-muted-foreground">
-                    Investment Thesis — broad perspective, NOT a specific question
-                  </Label>
-                  <Textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="e.g., 'Focused on capital efficiency and sustainable growth over flashy expansion. Skeptical of aggressive M&A.'"
-                    className="mt-1"
-                    rows={2}
-                  />
+                <div className="space-y-3 mt-2">
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Investment Thesis</Label>
+                    <Textarea
+                      value={thesis}
+                      onChange={(e) => setThesis(e.target.value)}
+                      placeholder="Their core investment perspective..."
+                      className="mt-1"
+                      rows={2}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Coaching Note for Executive</Label>
+                    <Textarea
+                      value={coachingNote}
+                      onChange={(e) => setCoachingNote(e.target.value)}
+                      placeholder="How to handle this analyst..."
+                      className="mt-1"
+                      rows={2}
+                    />
+                  </div>
                 </div>
               ) : (
                 <DialogDescription className="mt-1">
-                  {persona.description || 'No investment thesis defined'}
+                  {parseDescription(persona.description).thesis || 'No investment thesis defined'}
                 </DialogDescription>
               )}
             </div>
@@ -269,6 +305,19 @@ export function PersonaDetailDialog({
             )}
           </div>
         </DialogHeader>
+
+        {/* Coaching Note - displayed prominently when not editing */}
+        {!isEditing && parseDescription(persona.description).coaching && (
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200/50 dark:border-amber-800/30 mt-2">
+            <span className="text-amber-600 dark:text-amber-400 text-base shrink-0">💡</span>
+            <div>
+              <p className="text-xs font-medium text-amber-700 dark:text-amber-300 mb-1">Coaching Note</p>
+              <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
+                {parseDescription(persona.description).coaching}
+              </p>
+            </div>
+          </div>
+        )}
 
         <Separator className="my-4" />
 
@@ -468,7 +517,7 @@ export function PersonaDetailDialog({
                   <div>
                     <p className="text-xs font-semibold text-muted-foreground mb-1">INVESTMENT THESIS</p>
                     <p className="text-sm font-mono whitespace-pre-wrap">
-                      {description || persona.description || "A seasoned buy-side analyst covering this sector."}
+                      {thesis || parseDescription(persona.description).thesis || "A seasoned buy-side analyst covering this sector."}
                     </p>
                   </div>
                   
