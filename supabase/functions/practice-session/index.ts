@@ -100,7 +100,7 @@ Pick ONE specific number or fact from above to ask about. Do not reference multi
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "gpt-5.2",
+      model: "gpt-4o",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.7,
       max_tokens: 150, // Enforce brevity
@@ -194,7 +194,7 @@ serve(async (req) => {
     console.log("Content:\n", userPrompt.slice(0, 1000) + (userPrompt.length > 1000 ? "...[truncated]" : ""));
     console.log("=== END USER PROMPT ===");
 
-    // Call OpenAI API directly with GPT-5.2
+    // Call OpenAI API directly with GPT-4o
     const aiResponse = await fetch(
       "https://api.openai.com/v1/chat/completions",
       {
@@ -204,7 +204,7 @@ serve(async (req) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-5.2",
+          model: "gpt-4o",
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
