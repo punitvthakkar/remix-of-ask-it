@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { FileText, Search, FolderOpen, Calendar, File, FileSpreadsheet, Presentation, X, ExternalLink } from "lucide-react";
+import { FileText, Search, FolderOpen, Calendar, File, FileSpreadsheet, Presentation } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -11,13 +11,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { DocumentViewer } from "@/components/shared/DocumentViewer";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
@@ -40,7 +35,7 @@ export function DocumentsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [eventFilter, setEventFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [selectedPdf, setSelectedPdf] = useState<{ name: string; url: string } | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState<EventMaterial | null>(null);
 
   const { data: materials, isLoading } = useQuery({
     queryKey: ["event-materials-library", profile?.organization_id],
@@ -126,22 +121,8 @@ export function DocumentsPage() {
     return `${(kb / 1024).toFixed(1)} MB`;
   };
 
-  const handleCardClick = async (material: EventMaterial) => {
-    const isPdf = material.file_type.toLowerCase().includes("pdf");
-    
-    if (isPdf) {
-      // Get signed URL for PDF viewing
-      const { data } = await supabase.storage
-        .from("decks")
-        .createSignedUrl(material.file_path, 3600); // 1 hour expiry
-      
-      if (data?.signedUrl) {
-        setSelectedPdf({ name: material.name, url: data.signedUrl });
-      }
-    } else {
-      // For non-PDF files, navigate to the event
-      navigate(`/ir/events/${material.event_id}`);
-    }
+  const handleCardClick = (material: EventMaterial) => {
+    setSelectedDocument(material);
   };
 
   return (
@@ -256,35 +237,12 @@ export function DocumentsPage() {
         </div>
       )}
 
-      {/* PDF Viewer Dialog */}
-      <Dialog open={!!selectedPdf} onOpenChange={() => setSelectedPdf(null)}>
-        <DialogContent className="max-w-5xl h-[90vh] flex flex-col p-0">
-          <DialogHeader className="px-6 py-4 border-b flex-shrink-0">
-            <div className="flex items-center justify-between">
-              <DialogTitle className="truncate pr-4">{selectedPdf?.name}</DialogTitle>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => window.open(selectedPdf?.url, "_blank")}
-                >
-                  <ExternalLink className="h-4 w-4 mr-2" />
-                  Open in new tab
-                </Button>
-              </div>
-            </div>
-          </DialogHeader>
-          <div className="flex-1 overflow-hidden">
-            {selectedPdf && (
-              <iframe
-                src={selectedPdf.url}
-                className="w-full h-full border-0"
-                title={selectedPdf.name}
-              />
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DocumentViewer
+        open={!!selectedDocument}
+        onOpenChange={(open) => !open && setSelectedDocument(null)}
+        document={selectedDocument}
+        bucket="decks"
+      />
     </div>
   );
 }
