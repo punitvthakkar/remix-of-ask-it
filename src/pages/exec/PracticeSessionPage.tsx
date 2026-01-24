@@ -59,8 +59,6 @@ export function PracticeSessionPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [questionCount, setQuestionCount] = useState(0);
   const [showEndDialog, setShowEndDialog] = useState(false);
-  const [documentContext, setDocumentContext] = useState<string>("");
-  const [isExtractingDocs, setIsExtractingDocs] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Fetch persona with sample_questions
@@ -101,7 +99,7 @@ export function PracticeSessionPage() {
     enabled: !!profile?.organization_id,
   });
 
-  // Fetch and extract document content for the event
+  // Fetch event materials
   const { data: eventMaterials } = useQuery({
     queryKey: ["event-materials", eventId],
     queryFn: async () => {
@@ -117,27 +115,27 @@ export function PracticeSessionPage() {
     enabled: !!eventId,
   });
 
-  // Extract document content when materials are loaded
-  useEffect(() => {
-    const extractDocuments = async () => {
-      if (!eventMaterials || eventMaterials.length === 0) return;
+  // Fetch or extract document context (cached with React Query)
+  const { data: documentContext = "", isLoading: isExtractingDocs } = useQuery({
+    queryKey: ["document-context", eventId, eventMaterials?.map(m => m.id).join(",")],
+    queryFn: async () => {
+      if (!eventMaterials || eventMaterials.length === 0) return "";
 
-      setIsExtractingDocs(true);
       const summaries: string[] = [];
 
       for (const material of eventMaterials) {
         try {
-          // Check if we have cached content
+          // Check for cached content in database using maybeSingle
           const { data: cached } = await supabase
             .from("document_content")
             .select("summary")
             .eq("material_id", material.id)
-            .single();
+            .maybeSingle();
 
-          if (cached?.summary) {
+          if (cached?.summary && !cached.summary.startsWith("EXTRACTION_FAILED")) {
             summaries.push(`## ${material.name}\n${cached.summary}`);
           } else {
-            // Extract new content
+            // Only call edge function if no valid cache exists
             const response = await supabase.functions.invoke("extract-document", {
               body: { materialId: material.id },
             });
@@ -151,14 +149,12 @@ export function PracticeSessionPage() {
         }
       }
 
-      const combinedContext = summaries.join("\n\n---\n\n");
-      // Truncate to ~20k tokens worth (~80k chars) to leave room for conversation
-      setDocumentContext(combinedContext.slice(0, 80000));
-      setIsExtractingDocs(false);
-    };
-
-    extractDocuments();
-  }, [eventMaterials]);
+      return summaries.join("\n\n---\n\n").slice(0, 80000);
+    },
+    enabled: !!eventMaterials && eventMaterials.length > 0,
+    staleTime: Infinity, // Never refetch during session
+    gcTime: 1000 * 60 * 30, // Keep in cache for 30 minutes
+  });
 
   // Generate initial question from AI
   const generateInitialQuestion = async () => {
@@ -466,11 +462,11 @@ export function PracticeSessionPage() {
         </div>
       </div>
 
-      {/* Loading document extraction indicator */}
+      {/* Loading document context indicator */}
       {isExtractingDocs && (
         <div className="bg-muted/50 p-3 flex items-center justify-center gap-2 text-sm">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>Extracting document context for grounded questions...</span>
+          <span>Loading document context...</span>
         </div>
       )}
 
