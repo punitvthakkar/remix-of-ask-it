@@ -585,6 +585,7 @@ export type Database = {
           score: number | null
           session_id: string
           system_prompt: string | null
+          topic: string | null
           user_prompt: string | null
         }
         Insert: {
@@ -599,6 +600,7 @@ export type Database = {
           score?: number | null
           session_id: string
           system_prompt?: string | null
+          topic?: string | null
           user_prompt?: string | null
         }
         Update: {
@@ -613,6 +615,7 @@ export type Database = {
           score?: number | null
           session_id?: string
           system_prompt?: string | null
+          topic?: string | null
           user_prompt?: string | null
         }
         Relationships: [
