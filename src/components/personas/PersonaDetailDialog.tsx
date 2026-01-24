@@ -16,12 +16,14 @@ import { Slider } from '@/components/ui/slider';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Persona, PersonaTraits } from '@/types/database';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { Loader2, Pencil, Save, X } from 'lucide-react';
+import { Loader2, Pencil, Save, X, ChevronDown, Eye, MessageSquareQuote } from 'lucide-react';
 
 interface PersonaDetailDialogProps {
   persona: Persona | null;
@@ -47,6 +49,7 @@ export function PersonaDetailDialog({
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
   
   // Form state
   const [name, setName] = useState('');
@@ -171,6 +174,40 @@ export function PersonaDetailDialog({
     setIsEditing(false);
   };
 
+  // Build the personality narrative (same logic as the edge function)
+  const buildPersonalityNarrative = () => {
+    let personality = "";
+    
+    if (aggressiveness >= 8) {
+      personality += "You are known for your hard-hitting, confrontational style. You don't let executives off the hook with vague answers. You interrupt when necessary and push back immediately on anything that sounds like spin. ";
+    } else if (aggressiveness >= 6) {
+      personality += "You have a direct, no-nonsense approach. You ask pointed questions and expect clear answers. ";
+    } else if (aggressiveness >= 4) {
+      personality += "You are professional and measured, but thorough. You probe for details without being aggressive. ";
+    } else {
+      personality += "You have a collaborative, supportive style. You help executives articulate their story while still seeking clarity. ";
+    }
+
+    if (skepticism >= 8) {
+      personality += "You are highly skeptical of management narratives. You look for inconsistencies and always verify claims against data. You assume executives are putting their best spin on things. ";
+    } else if (skepticism >= 5) {
+      personality += "You maintain healthy skepticism. You trust but verify. ";
+    } else {
+      personality += "You generally take management at their word while still asking clarifying questions. ";
+    }
+
+    if (followUpPersistence >= 8) {
+      personality += "You are relentless in follow-ups. If an answer is evasive or incomplete, you will ask the same question again in a different way until you get a real answer.";
+    } else if (followUpPersistence >= 5) {
+      personality += "You follow up on incomplete answers but know when to move on.";
+    }
+
+    return personality;
+  };
+
+  // Get sample questions if they exist
+  const sampleQuestions = (persona as any)?.sample_questions as string[] | undefined;
+
   if (!persona) return null;
 
   const isPreset = persona.is_preset;
@@ -178,7 +215,7 @@ export function PersonaDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-start gap-4">
             <Avatar className="h-14 w-14">
@@ -206,16 +243,21 @@ export function PersonaDetailDialog({
                 </DialogTitle>
               )}
               {isEditing ? (
-                <Textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Description..."
-                  className="mt-2"
-                  rows={2}
-                />
+                <div className="space-y-2 mt-2">
+                  <Label className="text-xs text-muted-foreground">
+                    Investment Thesis — broad perspective, NOT a specific question
+                  </Label>
+                  <Textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="e.g., 'Focused on capital efficiency and sustainable growth over flashy expansion. Skeptical of aggressive M&A.'"
+                    className="mt-1"
+                    rows={2}
+                  />
+                </div>
               ) : (
                 <DialogDescription className="mt-1">
-                  {persona.description || 'No description available'}
+                  {persona.description || 'No investment thesis defined'}
                 </DialogDescription>
               )}
             </div>
@@ -324,8 +366,8 @@ export function PersonaDetailDialog({
               <Textarea
                 value={style}
                 onChange={(e) => setStyle(e.target.value)}
-                placeholder="Describe questioning style..."
-                rows={3}
+                placeholder="e.g., 'Probing and methodical' or 'Direct and confrontational'"
+                rows={2}
               />
             ) : (
               <p className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-md">
@@ -367,6 +409,112 @@ export function PersonaDetailDialog({
               )}
             </div>
           </div>
+
+          {/* Sample Questions (Voice Matching) */}
+          {sampleQuestions && sampleQuestions.length > 0 && (
+            <>
+              <Separator />
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <MessageSquareQuote className="h-4 w-4 text-muted-foreground" />
+                  <Label>Voice Samples</Label>
+                  <Badge variant="secondary" className="text-xs">{sampleQuestions.length} questions</Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Extracted from transcripts — the AI matches this analyst's phrasing and rhythm
+                </p>
+                <div className="space-y-2 max-h-40 overflow-y-auto">
+                  {sampleQuestions.map((q, i) => (
+                    <div key={i} className="text-sm bg-muted/50 p-2 rounded-md italic">
+                      "{q}"
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Prompt Preview - Shows exactly what goes to the AI */}
+          <Separator />
+          <Collapsible open={showPromptPreview} onOpenChange={setShowPromptPreview}>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" className="w-full justify-between">
+                <div className="flex items-center gap-2">
+                  <Eye className="h-4 w-4" />
+                  <span>View AI Prompt Preview</span>
+                </div>
+                <ChevronDown className={cn(
+                  "h-4 w-4 transition-transform",
+                  showPromptPreview && "rotate-180"
+                )} />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-3 pt-3">
+              <p className="text-xs text-muted-foreground">
+                This is the exact character prompt sent to the AI during practice sessions:
+              </p>
+              <Card className="bg-muted/30 border-dashed">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-mono">System Prompt</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">IDENTITY</p>
+                    <p className="text-sm font-mono whitespace-pre-wrap">
+                      You are {name || persona.name}.
+                    </p>
+                  </div>
+                  
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">INVESTMENT THESIS</p>
+                    <p className="text-sm font-mono whitespace-pre-wrap">
+                      {description || persona.description || "A seasoned buy-side analyst covering this sector."}
+                    </p>
+                  </div>
+                  
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">PERSONALITY</p>
+                    <p className="text-sm font-mono whitespace-pre-wrap">
+                      {buildPersonalityNarrative()}
+                    </p>
+                  </div>
+                  
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">COMMUNICATION STYLE</p>
+                    <p className="text-sm font-mono whitespace-pre-wrap">
+                      Your communication style is {style || persona.traits.style || "professional"}.
+                    </p>
+                  </div>
+                  
+                  {focusAreas.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground mb-1">ANALYTICAL FOCUS</p>
+                      <p className="text-sm font-mono whitespace-pre-wrap">
+                        You specialize in {focusAreas.join(", ")}. These are the areas where you have deep expertise and where you probe most deeply.
+                      </p>
+                    </div>
+                  )}
+                  
+                  {sampleQuestions && sampleQuestions.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground mb-1">VOICE MATCHING</p>
+                      <p className="text-sm font-mono whitespace-pre-wrap">
+                        YOUR ACTUAL VOICE - These are questions you have asked in real earnings calls:{'\n'}
+                        {sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join('\n')}
+                        {'\n\n'}Your new questions MUST sound like they came from the same person.
+                      </p>
+                    </div>
+                  )}
+                  
+                  <div className="pt-2 border-t border-dashed">
+                    <p className="text-xs text-muted-foreground italic">
+                      + Company documents (if uploaded) will be appended at runtime
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
 
         {/* Footer */}
