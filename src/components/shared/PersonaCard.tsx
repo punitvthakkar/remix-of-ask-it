@@ -103,7 +103,7 @@ export function PersonaCard({ persona, onClick, selected, compact, onUpdateFromT
       )}
       onClick={onClick}
     >
-      <CardHeader className="pb-2">
+      <CardHeader className="pb-3">
         <div className="flex items-start gap-4">
           <Avatar className="h-12 w-12">
             <AvatarImage src={persona.avatar_url || undefined} />
@@ -121,13 +121,8 @@ export function PersonaCard({ persona, onClick, selected, compact, onUpdateFromT
               )}
             </div>
             {thesis && (
-              <p className="text-sm text-muted-foreground mt-1">
+              <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
                 {thesis}
-              </p>
-            )}
-            {coaching && (
-              <p className="text-xs text-primary/80 mt-2 italic border-l-2 border-primary/30 pl-2">
-                💡 {coaching}
               </p>
             )}
           </div>
@@ -159,6 +154,16 @@ export function PersonaCard({ persona, onClick, selected, compact, onUpdateFromT
           )}
         </div>
       </CardHeader>
+      {coaching && (
+        <div className="px-6 pb-3">
+          <div className="flex items-start gap-2 p-2.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200/50 dark:border-amber-800/30">
+            <span className="text-amber-600 dark:text-amber-400 text-sm shrink-0">💡</span>
+            <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+              {coaching}
+            </p>
+          </div>
+        </div>
+      )}
       <CardContent>
         <div className="flex flex-wrap gap-2">
           <Badge
