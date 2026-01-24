@@ -86,48 +86,33 @@ export function SettingsPage() {
     }
   });
 
-  const switchRole = async (newRole: AppRole) => {
+  // Simply add the role if missing, then navigate
+  const goToInterface = async (targetRole: AppRole) => {
     if (!user?.id) return;
     setIsSwitching(true);
 
     try {
-      // Get current roles to find the one to update
-      const { data: existingRoles } = await supabase
-        .from("user_roles")
-        .select("id")
-        .eq("user_id", user.id)
-        .limit(1);
-
-      if (existingRoles && existingRoles.length > 0) {
-        // Update existing role
-        const { error: updateError } = await supabase
+      const hasRole = roles.includes(targetRole);
+      
+      if (!hasRole) {
+        // Just add the role (user can have multiple)
+        const { error } = await supabase
           .from("user_roles")
-          .update({ role: newRole })
-          .eq("id", existingRoles[0].id);
+          .insert({ user_id: user.id, role: targetRole });
 
-        if (updateError) throw updateError;
-      } else {
-        // Insert new role if none exists
-        const { error: insertError } = await supabase
-          .from("user_roles")
-          .insert({ user_id: user.id, role: newRole });
-
-        if (insertError) throw insertError;
+        if (error && !error.message.includes("duplicate")) throw error;
+        await refreshProfile();
       }
-
-      await refreshProfile();
       
-      toast({ title: `Switched to ${newRole} role` });
-      
-      // Navigate to appropriate dashboard
-      if (newRole === "executive") {
+      // Navigate to the interface
+      if (targetRole === "executive") {
         navigate("/exec", { replace: true });
       } else {
         navigate("/ir", { replace: true });
       }
     } catch (error: any) {
       toast({
-        title: "Error switching role",
+        title: "Error",
         description: error.message,
         variant: "destructive",
       });
@@ -136,13 +121,8 @@ export function SettingsPage() {
     }
   };
 
-  const currentRole = roles.includes("ir_admin")
-    ? "ir_admin"
-    : roles.includes("ir_member")
-    ? "ir_member"
-    : roles.includes("executive")
-    ? "executive"
-    : "none";
+  const hasIRRole = roles.includes("ir_admin") || roles.includes("ir_member");
+  const hasExecRole = roles.includes("executive");
 
 
   return (
@@ -338,26 +318,26 @@ export function SettingsPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-xs text-muted-foreground">
-                  Current role: <span className="font-mono">{currentRole}</span>
+                  Your roles: <span className="font-mono">{roles.join(", ") || "none"}</span>
                 </p>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    variant={currentRole === "ir_admin" ? "default" : "outline"}
-                    disabled={isSwitching || currentRole === "ir_admin"}
-                    onClick={() => switchRole("ir_admin")}
+                    variant={hasIRRole ? "default" : "outline"}
+                    disabled={isSwitching}
+                    onClick={() => goToInterface("ir_admin")}
                   >
                     {isSwitching && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-                    IR Admin
+                    Go to IR
                   </Button>
                   <Button
                     size="sm"
-                    variant={currentRole === "executive" ? "default" : "outline"}
-                    disabled={isSwitching || currentRole === "executive"}
-                    onClick={() => switchRole("executive")}
+                    variant={hasExecRole ? "default" : "outline"}
+                    disabled={isSwitching}
+                    onClick={() => goToInterface("executive")}
                   >
                     {isSwitching && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-                    Executive
+                    Go to Executive
                   </Button>
                 </div>
               </CardContent>
