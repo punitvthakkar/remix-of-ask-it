@@ -1,15 +1,12 @@
 import { LucideIcon } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { ReactNode } from 'react';
 
 interface EmptyStateProps {
   icon: LucideIcon;
   title: string;
   description: string;
-  action?: {
-    label: string;
-    onClick: () => void;
-  };
+  action?: ReactNode;
   className?: string;
 }
 
@@ -32,11 +29,7 @@ export function EmptyState({
       </div>
       <h3 className="mt-4 text-lg font-semibold">{title}</h3>
       <p className="mt-2 max-w-sm text-sm text-muted-foreground">{description}</p>
-      {action && (
-        <Button onClick={action.onClick} className="mt-6">
-          {action.label}
-        </Button>
-      )}
+      {action && <div className="mt-6">{action}</div>}
     </div>
   );
 }

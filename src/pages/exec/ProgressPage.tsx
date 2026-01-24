@@ -23,7 +23,8 @@ import { ProgressRing } from "@/components/shared/ProgressRing";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { TOPIC_LABELS, type PracticeSession, type Persona, type PersonaTraits } from "@/types/database";
+import { parsePersonaTraits } from "@/lib/personaUtils";
+import { TOPIC_LABELS, type PracticeSession, type Persona } from "@/types/database";
 
 interface SessionWithPersona extends PracticeSession {
   persona: Persona | null;
@@ -52,7 +53,7 @@ export function ProgressPage() {
       return data.map((s) => ({
         ...s,
         persona: s.persona
-          ? { ...s.persona, traits: s.persona.traits as PersonaTraits }
+          ? { ...s.persona, traits: parsePersonaTraits(s.persona.traits) }
           : null,
       })) as SessionWithPersona[];
     },
@@ -234,6 +235,7 @@ export function ProgressPage() {
                       value={session.overall_score || 0}
                       size={40}
                       strokeWidth={3}
+                      showLabel={false}
                     />
                     <div>
                       <p className="font-medium">

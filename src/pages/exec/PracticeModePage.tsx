@@ -13,7 +13,8 @@ import {
 import { PersonaCard } from "@/components/shared/PersonaCard";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { Persona, PersonaTraits, SessionType } from "@/types/database";
+import { parsePersonaTraits } from "@/lib/personaUtils";
+import type { Persona, SessionType } from "@/types/database";
 
 export function PracticeModePage() {
   const navigate = useNavigate();
@@ -33,7 +34,7 @@ export function PracticeModePage() {
       if (error) throw error;
       return data.map((p) => ({
         ...p,
-        traits: p.traits as PersonaTraits,
+        traits: parsePersonaTraits(p.traits),
       })) as Persona[];
     },
     enabled: !!profile?.organization_id,

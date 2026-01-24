@@ -11,20 +11,24 @@ import { OnboardingPage } from "@/components/auth/OnboardingPage";
 import { IRLayout } from "@/components/layout/IRLayout";
 import { ExecLayout } from "@/components/layout/ExecLayout";
 import { IRDashboard } from "@/pages/ir/IRDashboard";
+import { EventsPage } from "@/pages/ir/EventsPage";
+import { CreateEventPage } from "@/pages/ir/CreateEventPage";
+import { EventDetailPage } from "@/pages/ir/EventDetailPage";
+import { LibraryPage } from "@/pages/ir/LibraryPage";
+import { DocumentsPage } from "@/pages/ir/DocumentsPage";
+import { QuestionsPage } from "@/pages/ir/QuestionsPage";
+import { PersonasPage } from "@/pages/ir/PersonasPage";
+import { AnalyticsPage } from "@/pages/ir/AnalyticsPage";
+import { TeamPage } from "@/pages/ir/TeamPage";
+import { SettingsPage } from "@/pages/ir/SettingsPage";
 import { ExecHome } from "@/pages/exec/ExecHome";
+import { PracticeModePage } from "@/pages/exec/PracticeModePage";
+import { PracticeSessionPage } from "@/pages/exec/PracticeSessionPage";
+import { MaterialsPage } from "@/pages/exec/MaterialsPage";
+import { ProgressPage } from "@/pages/exec/ProgressPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
-
-// Placeholder pages - will be built out
-const PlaceholderPage = ({ title }: { title: string }) => (
-  <div className="flex items-center justify-center h-[50vh]">
-    <div className="text-center">
-      <h1 className="text-2xl font-bold">{title}</h1>
-      <p className="text-muted-foreground mt-2">Coming soon...</p>
-    </div>
-  </div>
-);
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -51,15 +55,17 @@ const App = () => (
               </RoleGuard>
             }>
               <Route index element={<IRDashboard />} />
-              <Route path="events" element={<PlaceholderPage title="Events" />} />
-              <Route path="events/new" element={<PlaceholderPage title="Create Event" />} />
-              <Route path="events/:id" element={<PlaceholderPage title="Event Details" />} />
-              <Route path="library" element={<PlaceholderPage title="Library" />} />
-              <Route path="library/questions" element={<PlaceholderPage title="Q&A Bank" />} />
-              <Route path="library/personas" element={<PlaceholderPage title="Personas" />} />
-              <Route path="analytics" element={<PlaceholderPage title="Analytics" />} />
-              <Route path="team" element={<PlaceholderPage title="Team" />} />
-              <Route path="settings" element={<PlaceholderPage title="Settings" />} />
+              <Route path="events" element={<EventsPage />} />
+              <Route path="events/new" element={<CreateEventPage />} />
+              <Route path="events/:id" element={<EventDetailPage />} />
+              <Route path="library" element={<LibraryPage />}>
+                <Route index element={<DocumentsPage />} />
+                <Route path="questions" element={<QuestionsPage />} />
+                <Route path="personas" element={<PersonasPage />} />
+              </Route>
+              <Route path="analytics" element={<AnalyticsPage />} />
+              <Route path="team" element={<TeamPage />} />
+              <Route path="settings" element={<SettingsPage />} />
             </Route>
 
             {/* Executive Practice Suite routes */}
@@ -69,10 +75,10 @@ const App = () => (
               </RoleGuard>
             }>
               <Route index element={<ExecHome />} />
-              <Route path="practice" element={<PlaceholderPage title="Practice Mode" />} />
-              <Route path="practice/session" element={<PlaceholderPage title="Active Session" />} />
-              <Route path="materials" element={<PlaceholderPage title="Briefing Materials" />} />
-              <Route path="progress" element={<PlaceholderPage title="My Progress" />} />
+              <Route path="practice" element={<PracticeModePage />} />
+              <Route path="practice/session" element={<PracticeSessionPage />} />
+              <Route path="materials" element={<MaterialsPage />} />
+              <Route path="progress" element={<ProgressPage />} />
             </Route>
 
             <Route path="*" element={<NotFound />} />

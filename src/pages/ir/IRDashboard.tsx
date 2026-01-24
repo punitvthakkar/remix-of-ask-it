@@ -106,7 +106,12 @@ export function IRDashboard() {
             icon={Calendar}
             title="No upcoming events"
             description="Create your first investor event to get started."
-            action={{ label: 'Create Event', onClick: () => navigate('/ir/events/new') }}
+            action={
+              <Button onClick={() => navigate('/ir/events/new')}>
+                <Plus className="mr-2 h-4 w-4" />
+                Create Event
+              </Button>
+            }
           />
         )}
       </div>

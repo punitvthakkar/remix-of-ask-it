@@ -1,1 +1,4 @@
 project_id = "xekemvwhlduyodqftlnx"
+
+[functions.practice-session]
+verify_jwt = false
