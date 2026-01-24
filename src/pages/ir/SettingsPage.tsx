@@ -91,20 +91,29 @@ export function SettingsPage() {
     setIsSwitching(true);
 
     try {
-      // Delete existing roles
-      const { error: deleteError } = await supabase
+      // Get current roles to find the one to update
+      const { data: existingRoles } = await supabase
         .from("user_roles")
-        .delete()
-        .eq("user_id", user.id);
+        .select("id")
+        .eq("user_id", user.id)
+        .limit(1);
 
-      if (deleteError) throw deleteError;
+      if (existingRoles && existingRoles.length > 0) {
+        // Update existing role
+        const { error: updateError } = await supabase
+          .from("user_roles")
+          .update({ role: newRole })
+          .eq("id", existingRoles[0].id);
 
-      // Insert new role
-      const { error: insertError } = await supabase
-        .from("user_roles")
-        .insert({ user_id: user.id, role: newRole });
+        if (updateError) throw updateError;
+      } else {
+        // Insert new role if none exists
+        const { error: insertError } = await supabase
+          .from("user_roles")
+          .insert({ user_id: user.id, role: newRole });
 
-      if (insertError) throw insertError;
+        if (insertError) throw insertError;
+      }
 
       await refreshProfile();
       
