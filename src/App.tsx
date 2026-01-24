@@ -22,6 +22,7 @@ import { PersonasPage } from "@/pages/ir/PersonasPage";
 import { AnalyticsPage } from "@/pages/ir/AnalyticsPage";
 import { TeamPage } from "@/pages/ir/TeamPage";
 import { SettingsPage } from "@/pages/ir/SettingsPage";
+import { SessionDebugPage } from "@/pages/ir/SessionDebugPage";
 import { ExecHome } from "@/pages/exec/ExecHome";
 import { PracticeModePage } from "@/pages/exec/PracticeModePage";
 import { PracticeSessionPage } from "@/pages/exec/PracticeSessionPage";
@@ -67,6 +68,7 @@ const App = () => (
                   <Route path="personas" element={<PersonasPage />} />
                 </Route>
                 <Route path="analytics" element={<AnalyticsPage />} />
+                <Route path="analytics/debug" element={<SessionDebugPage />} />
                 <Route path="team" element={<TeamPage />} />
                 <Route path="settings" element={<SettingsPage />} />
               </Route>

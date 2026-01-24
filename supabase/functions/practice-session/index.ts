@@ -22,93 +22,140 @@ interface RequestBody {
   userResponse?: string;
   questionText?: string;
   personaTraits?: PersonaTraits;
+  personaName?: string;
+  personaDescription?: string;
   sampleQuestions?: string[];
   documentContext?: string;
   action?: string;
 }
 
-// Question style guidelines to prevent robotic compound questions
-const QUESTION_STYLE_RULES = `
-QUESTION STYLE RULES (CRITICAL - FOLLOW EXACTLY):
-1. ONE TOPIC ONLY - Ask about ONE metric, ONE concern, or ONE strategic point
-2. MAXIMUM 25 WORDS - Keep it punchy like a real analyst on a call
-3. CONVERSATIONAL TONE - Sound like a human on a phone call, not a report
-4. NO COMPOUND QUESTIONS - Never use "and" to chain multiple questions
-5. NO DATA DUMPS - Pick ONE number to reference, not multiple metrics
+// Build a rich character description for the persona
+function buildPersonaCharacter(
+  name: string | undefined,
+  description: string | undefined,
+  traits: PersonaTraits | undefined,
+  sampleQuestions: string[] | undefined
+): string {
+  const aggressiveness = traits?.aggressiveness || 5;
+  const skepticism = traits?.skepticism || 5;
+  const persistence = traits?.follow_up_persistence || 5;
+  const style = traits?.style || "professional";
+  const focusAreas = traits?.focus_areas || [];
 
-GOOD EXAMPLES:
-- "Your gross margin dropped 200 basis points. What's driving that?"
-- "Can you unpack the 15% decline in North America?"
-- "Walk me through the path to your 2025 margin targets."
+  // Build personality narrative based on traits
+  let personality = "";
+  
+  if (aggressiveness >= 8) {
+    personality += "You are known for your hard-hitting, confrontational style. You don't let executives off the hook with vague answers. You interrupt when necessary and push back immediately on anything that sounds like spin. ";
+  } else if (aggressiveness >= 6) {
+    personality += "You have a direct, no-nonsense approach. You ask pointed questions and expect clear answers. ";
+  } else if (aggressiveness >= 4) {
+    personality += "You are professional and measured, but thorough. You probe for details without being aggressive. ";
+  } else {
+    personality += "You have a collaborative, supportive style. You help executives articulate their story while still seeking clarity. ";
+  }
 
-BAD EXAMPLES (NEVER DO THIS):
-- "With revenue up 5% but margins down 200bps and customer count declining 10% while ARPU increased 8%, can you walk us through..."
-- "Given the macro headwinds affecting your TAM penetration and the competitive dynamics in EMEA alongside your stated goal of..."
-`;
+  if (skepticism >= 8) {
+    personality += "You are highly skeptical of management narratives. You look for inconsistencies and always verify claims against data. You assume executives are putting their best spin on things. ";
+  } else if (skepticism >= 5) {
+    personality += "You maintain healthy skepticism. You trust but verify. ";
+  } else {
+    personality += "You generally take management at their word while still asking clarifying questions. ";
+  }
+
+  if (persistence >= 8) {
+    personality += "You are relentless in follow-ups. If an answer is evasive or incomplete, you will ask the same question again in a different way until you get a real answer. ";
+  } else if (persistence >= 5) {
+    personality += "You follow up on incomplete answers but know when to move on. ";
+  }
+
+  // Build focus narrative
+  let focusNarrative = "";
+  if (focusAreas.length > 0) {
+    focusNarrative = `\n\nYour analytical focus: You specialize in ${focusAreas.join(", ")}. These are the areas where you have deep expertise and where you probe most deeply. You are known on the Street for your insights in these areas.`;
+  }
+
+  // Build voice from sample questions
+  let voiceNarrative = "";
+  if (sampleQuestions && sampleQuestions.length > 0) {
+    voiceNarrative = `\n\nYOUR ACTUAL VOICE - These are questions you have asked in real earnings calls. This is how YOU talk:\n${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}\n\nYour new questions MUST sound like they came from the same person who asked those questions. Match the phrasing, the rhythm, the level of specificity.`;
+  }
+
+  return `You are ${name || "an investor analyst"}.
+
+${description || "A seasoned buy-side analyst covering this sector."}
+
+YOUR PERSONALITY:
+${personality}
+
+Your communication style is ${style}.${focusNarrative}${voiceNarrative}`;
+}
 
 async function generateInitialQuestion(
   apiKey: string, 
-  traits?: PersonaTraits,
-  sampleQuestions?: string[],
-  documentContext?: string
-): Promise<string> {
-  const style = traits?.style || "professional";
-  const aggressiveness = traits?.aggressiveness || 5;
-  const focusAreas = traits?.focus_areas?.length ? traits.focus_areas.join(", ") : "general business performance";
+  personaName: string | undefined,
+  personaDescription: string | undefined,
+  traits: PersonaTraits | undefined,
+  sampleQuestions: string[] | undefined,
+  documentContext: string | undefined
+): Promise<{ question: string; prompt: string }> {
+  const characterDescription = buildPersonaCharacter(personaName, personaDescription, traits, sampleQuestions);
   
-  let prompt = `You are an investor analyst with a ${style} communication style and aggressiveness level of ${aggressiveness}/10.
-Generate a single opening question for a corporate executive practice Q&A session.
-Focus areas: ${focusAreas}
+  let prompt = `${characterDescription}
 
-${QUESTION_STYLE_RULES}`;
+---
 
-  // Add sample questions for voice reference
-  if (sampleQuestions && sampleQuestions.length > 0) {
-    prompt += `\n\nREFERENCE - Here are actual questions you have asked in the past. Mimic this style EXACTLY:
-${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}
+You are on an earnings call with a corporate executive. Generate your opening question.
 
-Your question should sound like it came from the same person who asked those questions.`;
-  }
+RULES:
+- Ask about ONE specific thing only
+- Keep it under 30 words
+- Sound like a real person on a phone call, not a written report
+- Your personality should come through in HOW you ask, not just WHAT you ask`;
 
   // Add document context
   if (documentContext && documentContext.trim()) {
-    // Truncate to prevent overwhelming the prompt
-    const truncatedContext = documentContext.slice(0, 8000);
-    prompt += `\n\nCOMPANY CONTEXT (key data points from their investor materials):
+    const truncatedContext = documentContext.slice(0, 12000);
+    prompt += `
+
+COMPANY MATERIALS (their latest investor deck/earnings):
 ${truncatedContext}
 
-Pick ONE specific number or fact from above to ask about. Do not reference multiple metrics.`;
+Pick ONE interesting data point, trend, or statement from above to ask about. Reference a specific number or fact.`;
   } else {
-    prompt += `\n\nGenerate a realistic investor question that an analyst would ask during an earnings call.`;
+    prompt += `
+
+Ask a general but pointed question about the business that reflects your analytical focus areas.`;
   }
 
-  prompt += `\n\nReturn ONLY the question text (under 25 words), nothing else.`;
+  prompt += `
 
-  // Log the full prompt for debugging
+Output ONLY your question. Nothing else.`;
+
   console.log("=== INITIAL QUESTION PROMPT ===");
-  console.log("Persona traits:", JSON.stringify(traits));
-  console.log("Sample questions count:", sampleQuestions?.length || 0);
-  console.log("Document context length:", documentContext?.length || 0);
-  console.log("Full prompt length:", prompt.length);
-  console.log("Full prompt:\n", prompt.slice(0, 2000) + (prompt.length > 2000 ? "...[truncated]" : ""));
+  console.log("Persona:", personaName);
+  console.log("Prompt length:", prompt.length);
+  console.log("Full prompt:\n", prompt.slice(0, 3000) + (prompt.length > 3000 ? "...[truncated]" : ""));
   console.log("=== END PROMPT ===");
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+  const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "gpt-4o",
+      model: "openai/gpt-5.2",
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.7,
-      max_tokens: 150, // Enforce brevity
+      temperature: 0.8,
+      max_tokens: 200,
     }),
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to generate initial question: ${response.status}`);
+    const errorText = await response.text();
+    console.error("AI gateway error:", response.status, errorText);
+    throw new Error(`Failed to generate initial question: ${response.status} - ${errorText}`);
   }
 
   const data = await response.json();
@@ -116,10 +163,12 @@ Pick ONE specific number or fact from above to ask about. Do not reference multi
   
   console.log("=== GENERATED QUESTION ===");
   console.log("Question:", question);
-  console.log("Word count:", question?.split(/\s+/).length || 0);
   console.log("=== END QUESTION ===");
   
-  return question || "What are your key priorities for driving shareholder value over the next 12 months?";
+  return {
+    question: question || "Walk me through your outlook for the next quarter.",
+    prompt
+  };
 }
 
 serve(async (req) => {
@@ -136,14 +185,16 @@ serve(async (req) => {
       userResponse, 
       questionText, 
       personaTraits,
+      personaName,
+      personaDescription,
       sampleQuestions,
       documentContext,
       action 
     } = requestBody;
 
-    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-    if (!OPENAI_API_KEY) {
-      throw new Error("OPENAI_API_KEY is not configured");
+    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+    if (!LOVABLE_API_KEY) {
+      throw new Error("LOVABLE_API_KEY is not configured");
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -155,56 +206,78 @@ serve(async (req) => {
       console.log("=== SESSION START ===");
       console.log("Session ID:", sessionId);
       console.log("Persona ID:", personaId);
+      console.log("Persona Name:", personaName);
       console.log("Event ID:", eventId);
       
-      const initialQuestion = await generateInitialQuestion(
-        OPENAI_API_KEY, 
+      const { question: initialQuestion, prompt } = await generateInitialQuestion(
+        LOVABLE_API_KEY, 
+        personaName,
+        personaDescription,
         personaTraits,
         sampleQuestions,
         documentContext
       );
+
+      // Store the prompt in the session for IR visibility
+      if (sessionId) {
+        const characterDesc = buildPersonaCharacter(personaName, personaDescription, personaTraits, sampleQuestions);
+        await supabase
+          .from("practice_sessions")
+          .update({ 
+            initial_prompt: prompt,
+            persona_description: characterDesc
+          })
+          .eq("id", sessionId);
+      }
+
       return new Response(
         JSON.stringify({ initialQuestion }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Get more questions for follow-up (organization-specific questions from database)
-    const { data: questions } = await supabase
-      .from("questions")
-      .select("question_text")
-      .limit(10);
+    // Build character for follow-up
+    const characterDescription = buildPersonaCharacter(personaName, personaDescription, personaTraits, sampleQuestions);
 
-    const systemPrompt = buildSystemPrompt(personaTraits, sampleQuestions, documentContext);
-    const userPrompt = buildUserPrompt(
-      questionText || "",
-      userResponse || "",
-      questions?.map((q) => q.question_text) || [],
-      documentContext
-    );
+    const systemPrompt = `${characterDescription}
+
+---
+
+You are in a practice Q&A session with a corporate executive. Your job is to:
+1. Assess their response honestly - did they actually answer your question?
+2. Give them brief, actionable feedback
+3. Ask your next question based on their response
+
+Be yourself. Your personality should come through in both your feedback and your next question.
+
+${documentContext ? `COMPANY CONTEXT:\n${documentContext.slice(0, 8000)}` : ""}`;
+
+    const userPrompt = `You asked: "${questionText}"
+
+The executive responded: "${userResponse}"
+
+Assess this response and prepare your next question. Remember: ONE topic per question, under 30 words, and it should sound like YOU.`;
 
     // Log prompts for debugging
     console.log("=== FOLLOW-UP SYSTEM PROMPT ===");
     console.log("Length:", systemPrompt.length);
-    console.log("Content:\n", systemPrompt.slice(0, 1500) + (systemPrompt.length > 1500 ? "...[truncated]" : ""));
+    console.log("Content:\n", systemPrompt.slice(0, 2000) + (systemPrompt.length > 2000 ? "...[truncated]" : ""));
     console.log("=== END SYSTEM PROMPT ===");
     
     console.log("=== FOLLOW-UP USER PROMPT ===");
-    console.log("Length:", userPrompt.length);
-    console.log("Content:\n", userPrompt.slice(0, 1000) + (userPrompt.length > 1000 ? "...[truncated]" : ""));
+    console.log("Content:\n", userPrompt);
     console.log("=== END USER PROMPT ===");
 
-    // Call OpenAI API directly with GPT-4o
     const aiResponse = await fetch(
-      "https://api.openai.com/v1/chat/completions",
+      "https://ai.gateway.lovable.dev/v1/chat/completions",
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${OPENAI_API_KEY}`,
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-4o",
+          model: "openai/gpt-5.2",
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -226,22 +299,22 @@ serve(async (req) => {
                     assessment: {
                       type: "string",
                       description:
-                        "Brief assessment of the response (2-3 sentences)",
+                        "Your honest assessment of the response in your voice (2-3 sentences)",
                     },
                     strengths: {
                       type: "array",
                       items: { type: "string" },
-                      description: "Key strengths of the response",
+                      description: "What they did well",
                     },
                     improvements: {
                       type: "array",
                       items: { type: "string" },
-                      description: "Areas for improvement",
+                      description: "What they should improve",
                     },
                     nextQuestion: {
                       type: "string",
                       description:
-                        "The next question (MUST be under 25 words, ONE topic only, conversational tone)",
+                        "Your next question (under 30 words, ONE topic, in YOUR voice)",
                     },
                   },
                   required: ["score", "assessment", "nextQuestion"],
@@ -256,6 +329,9 @@ serve(async (req) => {
 
     if (!aiResponse.ok) {
       const status = aiResponse.status;
+      const errorText = await aiResponse.text();
+      console.error("AI gateway error:", status, errorText);
+      
       if (status === 429) {
         return new Response(
           JSON.stringify({ error: "Rate limit exceeded. Please try again later." }),
@@ -268,7 +344,7 @@ serve(async (req) => {
           { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      throw new Error(`AI gateway error: ${status}`);
+      throw new Error(`AI gateway error: ${status} - ${errorText}`);
     }
 
     const aiData = await aiResponse.json();
@@ -283,16 +359,17 @@ serve(async (req) => {
     console.log("=== AI RESPONSE ===");
     console.log("Score:", result.score);
     console.log("Next question:", result.nextQuestion);
-    console.log("Next question word count:", result.nextQuestion?.split(/\s+/).length || 0);
     console.log("=== END AI RESPONSE ===");
 
-    // Save response to database
+    // Save response to database with prompts for visibility
     if (sessionId) {
       await supabase.from("session_responses").insert({
         session_id: sessionId,
         question_text: questionText,
         response_text: userResponse,
         score: result.score,
+        system_prompt: systemPrompt,
+        user_prompt: userPrompt,
         ai_feedback: {
           completeness: result.score,
           accuracy: result.score,
@@ -334,88 +411,3 @@ serve(async (req) => {
     );
   }
 });
-
-function buildSystemPrompt(
-  traits?: PersonaTraits, 
-  sampleQuestions?: string[],
-  documentContext?: string
-): string {
-  const style = traits?.style || "professional";
-  const aggressiveness = traits?.aggressiveness || 5;
-  const skepticism = traits?.skepticism || 5;
-  const persistence = traits?.follow_up_persistence || 5;
-
-  let prompt = `You are an AI investor persona conducting a practice Q&A session with a corporate executive preparing for investor communications.
-
-Your persona traits:
-- Communication style: ${style}
-- Aggressiveness level: ${aggressiveness}/10 (${aggressiveness > 7 ? "highly challenging and direct" : aggressiveness > 4 ? "balanced and probing" : "polite and supportive"})
-- Skepticism level: ${skepticism}/10 (${skepticism > 7 ? "very skeptical, requires strong evidence" : skepticism > 4 ? "appropriately questioning" : "generally accepting"})
-- Follow-up persistence: ${persistence}/10 (${persistence > 7 ? "will keep pressing on incomplete answers" : persistence > 4 ? "moderate follow-up" : "accepts answers readily"})
-${traits?.focus_areas?.length ? `- Focus areas: ${traits.focus_areas.join(", ")}` : ""}
-
-${QUESTION_STYLE_RULES}`;
-
-  // Add sample questions for voice reference
-  if (sampleQuestions && sampleQuestions.length > 0) {
-    prompt += `\n\nVOICE REFERENCE - These are actual questions you have asked in past earnings calls. Your new questions MUST sound like they come from the same person:
-${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}
-
-Embody this exact style of framing your thoughts when posing questions. Match the tone, word choice, and approach.`;
-  }
-
-  // Add document context (truncated)
-  if (documentContext && documentContext.trim()) {
-    const truncatedContext = documentContext.slice(0, 8000);
-    prompt += `\n\nCOMPANY CONTEXT (key data points from their investor materials):
-${truncatedContext}
-
-RULE: Pick ONE data point to probe per question. Never reference multiple metrics in a single question.`;
-  }
-
-  prompt += `\n\nYour role is to:
-1. Assess the executive's response to investor questions
-2. Provide constructive feedback on clarity, completeness, and messaging
-3. Ask SHORT, NATURAL follow-up questions (under 25 words, one topic)
-4. Help the executive improve their communication skills
-
-Be direct but constructive in your feedback.`;
-
-  return prompt;
-}
-
-function buildUserPrompt(
-  question: string,
-  response: string,
-  availableQuestions: string[],
-  documentContext?: string
-): string {
-  let prompt = `The executive was asked: "${question}"
-
-Their response was:
-"${response}"
-
-Please assess this response and:
-1. Score it from 0-100 based on clarity, completeness, accuracy, and investor-readiness
-2. Provide a brief 2-3 sentence assessment
-3. List key strengths (if any)
-4. Suggest improvements (if any)
-5. Generate your next question (MUST be under 25 words, ONE topic only)`;
-
-  if (documentContext) {
-    prompt += `
-
-Pick ONE specific metric or fact from the company materials to ask about. Keep it conversational.`;
-  }
-
-  if (availableQuestions.length > 0) {
-    prompt += `
-
-You may draw inspiration from these topics (but keep your question SHORT and conversational):
-${availableQuestions.slice(0, 5).map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
-  }
-
-  prompt += `\n\nIf the session should end (after sufficient practice), set nextQuestion to null.`;
-
-  return prompt;
-}

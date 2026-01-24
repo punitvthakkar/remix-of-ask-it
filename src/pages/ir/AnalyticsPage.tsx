@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import {
   BarChart,
   Bar,
@@ -24,6 +26,7 @@ import {
   LineChart,
   Line,
 } from "recharts";
+import { Code } from "lucide-react";
 import { TOPIC_LABELS, TopicCategory } from "@/types/database";
 
 const CHART_COLORS = [
@@ -35,6 +38,7 @@ const CHART_COLORS = [
 ];
 
 export function AnalyticsPage() {
+  const navigate = useNavigate();
   const { profile } = useAuth();
   const orgId = profile?.organization_id;
 
@@ -209,11 +213,17 @@ export function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
-        <p className="text-muted-foreground">
-          Track preparation progress and performance metrics
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
+          <p className="text-muted-foreground">
+            Track preparation progress and performance metrics
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => navigate("/ir/analytics/debug")}>
+          <Code className="h-4 w-4 mr-2" />
+          AI Prompt Debug
+        </Button>
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
