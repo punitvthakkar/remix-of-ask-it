@@ -62,6 +62,17 @@ export function TranscriptAnalyzer({
 
   const savePersonaMutation = useMutation({
     mutationFn: async (profileData: ExtractedAnalystProfile) => {
+      // Validate organization_id exists
+      if (!profile?.organization_id) {
+        throw new Error("No organization found. Please complete your profile setup first.");
+      }
+
+      // Get the current user session for created_by
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        throw new Error("You must be logged in to save personas.");
+      }
+
       const personaData = {
         name: profileData.firm 
           ? `${profileData.name} (${profileData.firm})`
@@ -74,15 +85,18 @@ export function TranscriptAnalyzer({
           focus_areas: profileData.suggestedTraits.focus_areas,
           style: profileData.suggestedTraits.style,
         },
-        organization_id: profile?.organization_id,
+        organization_id: profile.organization_id,
+        created_by: user.id,
         is_preset: false,
         is_active: true,
       };
 
       if (existingPersonaId) {
+        // For updates, don't change created_by
+        const { created_by, ...updateData } = personaData;
         const { error } = await supabase
           .from("personas")
-          .update(personaData)
+          .update(updateData)
           .eq("id", existingPersonaId);
         if (error) throw error;
       } else {
@@ -100,7 +114,7 @@ export function TranscriptAnalyzer({
     },
     onError: (error) => {
       console.error("Save error:", error);
-      toast.error("Failed to save persona");
+      toast.error(error instanceof Error ? error.message : "Failed to save persona");
     },
   });
 
