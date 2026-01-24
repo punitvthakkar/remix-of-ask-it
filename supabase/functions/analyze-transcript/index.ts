@@ -90,8 +90,11 @@ Return a JSON array. Each analyst profile MUST include:
     focus_areas: string[], 
     style: string 
   }
+- sampleQuestions: string[] (Extract 3-5 VERBATIM questions this analyst asked. Copy their exact words. These will be used as voice/style reference for generating new questions in their style.)
 
 CRITICAL: Base ALL numeric scores on the OBSERVABLE behaviors defined above. Do NOT estimate or use intuition. Count the specific behaviors and apply the scoring rules.
+
+CRITICAL: The sampleQuestions MUST be the analyst's EXACT words from the transcript. Do not paraphrase. These are used to train AI to generate questions in their specific style and tone.
 
 Return ONLY valid JSON, no markdown.`;
 

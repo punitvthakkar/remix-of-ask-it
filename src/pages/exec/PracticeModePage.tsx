@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Play, Zap, BookOpen, ArrowLeft, Users } from "lucide-react";
+import { Play, Zap, BookOpen, ArrowLeft, Users, Calendar, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,17 +10,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
 import { PersonaCard } from "@/components/shared/PersonaCard";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
-import type { Persona, SessionType } from "@/types/database";
+import type { Persona, SessionType, Event } from "@/types/database";
+import { format } from "date-fns";
 
 export function PracticeModePage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const [selectedMode, setSelectedMode] = useState<SessionType | null>(null);
   const [selectedPersona, setSelectedPersona] = useState<string | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
 
   const { data: personas } = useQuery({
     queryKey: ["personas", profile?.organization_id],
@@ -40,9 +50,51 @@ export function PracticeModePage() {
     enabled: !!profile?.organization_id,
   });
 
+  // Fetch events with materials attached
+  const { data: events } = useQuery({
+    queryKey: ["events-with-materials", profile?.organization_id],
+    queryFn: async () => {
+      // Get events
+      const { data: eventsData, error: eventsError } = await supabase
+        .from("events")
+        .select("*")
+        .eq("organization_id", profile?.organization_id)
+        .in("status", ["upcoming", "in_progress"])
+        .order("event_date", { ascending: true });
+
+      if (eventsError) throw eventsError;
+
+      // Get material counts for each event
+      const eventsWithMaterials = await Promise.all(
+        (eventsData || []).map(async (event) => {
+          const { count } = await supabase
+            .from("event_materials")
+            .select("*", { count: "exact", head: true })
+            .eq("event_id", event.id);
+          
+          return {
+            ...event,
+            materialCount: count || 0,
+          };
+        })
+      );
+
+      // Only return events that have materials
+      return eventsWithMaterials.filter(e => e.materialCount > 0) as (Event & { materialCount: number })[];
+    },
+    enabled: !!profile?.organization_id,
+  });
+
   const startSession = () => {
     if (!selectedMode || !selectedPersona) return;
-    navigate(`/exec/practice/session?mode=${selectedMode}&persona=${selectedPersona}`);
+    const params = new URLSearchParams({
+      mode: selectedMode,
+      persona: selectedPersona,
+    });
+    if (selectedEvent) {
+      params.set("event", selectedEvent);
+    }
+    navigate(`/exec/practice/session?${params.toString()}`);
   };
 
   const modes = [
@@ -68,6 +120,8 @@ export function PracticeModePage() {
       duration: "10-15 min",
     },
   ];
+
+  const selectedEventData = events?.find(e => e.id === selectedEvent);
 
   return (
     <div className="space-y-6">
@@ -147,12 +201,97 @@ export function PracticeModePage() {
         </div>
       )}
 
+      {/* Step 3: Select Event (Optional but recommended) */}
+      {selectedMode && selectedPersona && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold">3. Select Event Context</h2>
+            <Badge variant="outline" className="text-xs">Recommended</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Choose an upcoming event to practice with questions grounded in your actual materials (earnings decks, investor presentations, etc.)
+          </p>
+          
+          {events && events.length > 0 ? (
+            <div className="space-y-3">
+              <Select value={selectedEvent || ""} onValueChange={setSelectedEvent}>
+                <SelectTrigger className="w-full md:w-[400px]">
+                  <SelectValue placeholder="Select an event with materials..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {events.map((event) => (
+                    <SelectItem key={event.id} value={event.id}>
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <span>{event.title}</span>
+                        <span className="text-muted-foreground">
+                          ({format(new Date(event.event_date), "MMM d")})
+                        </span>
+                        <Badge variant="secondary" className="ml-2">
+                          <FileText className="h-3 w-3 mr-1" />
+                          {event.materialCount} docs
+                        </Badge>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {selectedEventData && (
+                <Card className="bg-muted/50">
+                  <CardContent className="py-4">
+                    <div className="flex items-start gap-3">
+                      <Calendar className="h-5 w-5 text-primary mt-0.5" />
+                      <div>
+                        <p className="font-medium">{selectedEventData.title}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {format(new Date(selectedEventData.event_date), "MMMM d, yyyy")} • {selectedEventData.materialCount} materials attached
+                        </p>
+                        {selectedEventData.description && (
+                          <p className="text-sm mt-1">{selectedEventData.description}</p>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                onClick={() => setSelectedEvent(null)}
+                className={selectedEvent ? "" : "hidden"}
+              >
+                Practice without event context
+              </Button>
+            </div>
+          ) : (
+            <Card className="bg-muted/50">
+              <CardContent className="py-6">
+                <div className="text-center text-muted-foreground">
+                  <FileText className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                  <p className="text-sm">No events with materials available.</p>
+                  <p className="text-xs mt-1">
+                    Ask your IR team to upload materials to upcoming events for document-grounded practice.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
       {/* Start Button */}
       {selectedMode && selectedPersona && (
         <div className="flex justify-center pt-4">
           <Button size="lg" onClick={startSession} className="px-8">
             <Play className="mr-2 h-5 w-5" />
             Start Practice Session
+            {selectedEvent && (
+              <Badge variant="secondary" className="ml-2">
+                With Documents
+              </Badge>
+            )}
           </Button>
         </div>
       )}
