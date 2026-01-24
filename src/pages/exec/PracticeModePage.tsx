@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Play, Zap, BookOpen, ArrowLeft, Users, Calendar, FileText } from "lucide-react";
+import { Play, Zap, BookOpen, ArrowLeft, Users, Calendar, FileText, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -27,10 +27,14 @@ import { format } from "date-fns";
 
 export function PracticeModePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { profile } = useAuth();
   const [selectedMode, setSelectedMode] = useState<SessionType | null>(null);
   const [selectedPersona, setSelectedPersona] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
+  
+  // Check if event was pre-selected from ExecHome
+  const preSelectedEventId = searchParams.get("event");
 
   const { data: personas } = useQuery({
     queryKey: ["personas", profile?.organization_id],
@@ -84,6 +88,16 @@ export function PracticeModePage() {
     },
     enabled: !!profile?.organization_id,
   });
+
+  // Auto-select event if passed from ExecHome
+  useEffect(() => {
+    if (preSelectedEventId && events) {
+      const eventExists = events.some(e => e.id === preSelectedEventId);
+      if (eventExists) {
+        setSelectedEvent(preSelectedEventId);
+      }
+    }
+  }, [preSelectedEventId, events]);
 
   const startSession = () => {
     if (!selectedMode || !selectedPersona) return;
@@ -201,16 +215,25 @@ export function PracticeModePage() {
         </div>
       )}
 
-      {/* Step 3: Select Event (Optional but recommended) */}
+      {/* Step 3: Select Event (Optional but recommended) - Skip if pre-selected */}
       {selectedMode && selectedPersona && (
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold">3. Select Event Context</h2>
-            <Badge variant="outline" className="text-xs">Recommended</Badge>
+            <h2 className="text-lg font-semibold">3. Event Context</h2>
+            {preSelectedEventId && selectedEvent === preSelectedEventId ? (
+              <Badge variant="default" className="text-xs bg-primary">
+                <CheckCircle2 className="h-3 w-3 mr-1" />
+                Auto-selected
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="text-xs">Recommended</Badge>
+            )}
           </div>
-          <p className="text-sm text-muted-foreground">
-            Choose an upcoming event to practice with questions grounded in your actual materials (earnings decks, investor presentations, etc.)
-          </p>
+          {!(preSelectedEventId && selectedEvent === preSelectedEventId) && (
+            <p className="text-sm text-muted-foreground">
+              Choose an upcoming event to practice with questions grounded in your actual materials (earnings decks, investor presentations, etc.)
+            </p>
+          )}
           
           {events && events.length > 0 ? (
             <div className="space-y-3">
