@@ -2,3 +2,6 @@ project_id = "xekemvwhlduyodqftlnx"
 
 [functions.practice-session]
 verify_jwt = false
+
+[functions.analyze-transcript]
+verify_jwt = false

@@ -1,17 +1,26 @@
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Persona } from '@/types/database';
 import { cn } from '@/lib/utils';
+import { MoreVertical, FileText, Pencil, Trash2 } from 'lucide-react';
 
 interface PersonaCardProps {
   persona: Persona;
   onClick?: () => void;
   selected?: boolean;
   compact?: boolean;
+  onUpdateFromTranscript?: () => void;
 }
 
-export function PersonaCard({ persona, onClick, selected, compact }: PersonaCardProps) {
+export function PersonaCard({ persona, onClick, selected, compact, onUpdateFromTranscript }: PersonaCardProps) {
   const getTraitLevel = (value: number) => {
     if (value <= 3) return 'Low';
     if (value <= 6) return 'Medium';
@@ -73,9 +82,9 @@ export function PersonaCard({ persona, onClick, selected, compact }: PersonaCard
   return (
     <Card
       className={cn(
-        'cursor-pointer transition-all hover:shadow-md',
+        'transition-all hover:shadow-md',
         selected && 'border-primary ring-2 ring-primary ring-offset-2',
-        onClick && 'hover:border-primary'
+        onClick && 'cursor-pointer hover:border-primary'
       )}
       onClick={onClick}
     >
@@ -102,6 +111,32 @@ export function PersonaCard({ persona, onClick, selected, compact }: PersonaCard
               </p>
             )}
           </div>
+          {!persona.is_preset && onUpdateFromTranscript && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                <Button variant="ghost" size="icon" className="h-8 w-8">
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdateFromTranscript();
+                }}>
+                  <FileText className="mr-2 h-4 w-4" />
+                  Update from Transcript
+                </DropdownMenuItem>
+                <DropdownMenuItem>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-destructive">
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </CardHeader>
       <CardContent>
