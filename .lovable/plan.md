@@ -1,154 +1,168 @@
 
+# Document Context Caching Fix Plan
 
-# Bug Fix Plan: Progress Dashboard, Document Caching, and Input Stability
+## Problem Analysis
 
-## Summary of Issues
+After investigation, I found the root cause of repeated document extractions:
 
-Based on my investigation, I've identified three distinct problems:
+### Root Causes
 
-### Issue 1: Document Context Re-Extraction
-**Root Cause**: The frontend correctly checks the cache first, but the UI shows "Extracting document context..." every session, which is misleading. The actual extraction IS cached properly via the `document_content` table, but the loading indicator appears while the *cache lookup* happens, making it seem like re-extraction is occurring.
+1. **No unique constraint on `material_id`**: The `document_content` table allows multiple rows per document. The current database shows **6 duplicate entries** for the same `earnings.pdf` file, created over multiple sessions.
 
-**Evidence**: The code at `PracticeSessionPage.tsx:131-139` does check for cached summaries first. However, the `isExtractingDocs` state is set to `true` before the cache check completes, causing the loading indicator to flash even when content is cached.
+2. **`.single()` fails with duplicates**: When the frontend (line 131-135) queries for cached content using `.single()`, it throws an error because multiple rows exist, causing the catch block to trigger a new extraction.
 
-### Issue 2: Progress Dashboard Non-Functional
-**Root Causes**:
-1. **Sessions not clickable**: The session cards in "Recent Sessions" have a `ChevronRight` icon suggesting navigation, but no `onClick` handler or navigation logic exists. There's also no session detail page route defined.
-2. **Topic Mastery showing empty**: The query at `ProgressPage.tsx:89-97` filters by `question_id IS NOT NULL`, but all session responses from the AI-generated questions have `question_id = NULL` because they're dynamically generated, not linked to the `questions` table.
-3. **Overall score showing 0%**: When a session ends (`endSession`), only `status` and `completed_at` are updated. The `overall_score` is never calculated from the response scores.
-4. **React ref warnings**: The console shows `Badge` and `ProgressRing` components cannot receive refs, but they're being used in a context that passes refs.
+3. **`upsert` creates new rows**: Without a unique constraint, the edge function's `upsert` (line 282-289) inserts a new row instead of updating the existing one.
 
-### Issue 3: CEO Input Text Disappearing
-**Root Cause**: The speech recognition's `onresult` handler at `PracticeSessionPage.tsx:325-330` uses `setInput(transcript)` which replaces the entire input. When `interimResults: true`, partial results reset the text repeatedly. Additionally, the recognition may restart or fire in ways that clear previously typed content.
+4. **No React Query caching**: The document extraction runs in a `useEffect` that fires every time the component mounts, rather than leveraging React Query's built-in caching.
+
+---
+
+## Solution Overview
+
+```text
++------------------+     +------------------+     +------------------+
+|  PracticeSession |     |   React Query    |     |   document_      |
+|     Page         | --> |   Cache (5min)   | --> |   content DB     |
++------------------+     +------------------+     +------------------+
+        |                        |                        |
+        |   1. Check RQ cache    |                        |
+        |----------------------->|                        |
+        |                        |   2. If stale/miss,    |
+        |                        |      query DB          |
+        |                        |----------------------->|
+        |                        |                        |
+        |                        |   3. Return cached     |
+        |                        |      summary if exists |
+        |                        |<-----------------------|
+        |                        |                        |
+        |   4. Only call edge    |                        |
+        |      function if no    |                        |
+        |      DB cache exists   |                        |
+        +------------------+     +------------------+     +------------------+
+```
 
 ---
 
 ## Implementation Plan
 
-### Phase 1: Fix Document Extraction Feedback (Quick Win)
+### Phase 1: Database Fix (Migration)
 
-**File: `src/pages/exec/PracticeSessionPage.tsx`**
+**Add unique constraint on `material_id` and clean up duplicates**
 
-1. Rename the loading state to be more accurate: `isFetchingDocContext` instead of `isExtractingDocs`
-2. Update the loading message to distinguish between "Checking document cache..." and "Extracting document context..." 
-3. Only show the extraction message when actually calling the edge function, not during cache lookup
+```sql
+-- Delete duplicate entries, keeping only the most recent one per material_id
+DELETE FROM document_content a
+USING document_content b
+WHERE a.material_id = b.material_id
+  AND a.created_at < b.created_at;
 
-### Phase 2: Fix Progress Dashboard Functionality
-
-**A. Calculate Overall Score on Session End**
-
-**File: `src/pages/exec/PracticeSessionPage.tsx`**
-
-Modify `endSession()` to:
-1. Query all `session_responses` for this session
-2. Calculate average score from all responses
-3. Calculate duration from session start to now
-4. Update the session with `overall_score` and `duration_seconds`
-
-```text
-Pseudocode:
-1. Fetch all responses for sessionId
-2. Calculate average: sum(scores) / count
-3. Calculate duration: now() - session.created_at
-4. Update practice_sessions with overall_score, duration_seconds, status, completed_at
+-- Add unique constraint to prevent future duplicates
+ALTER TABLE document_content 
+ADD CONSTRAINT document_content_material_id_unique UNIQUE (material_id);
 ```
 
-**B. Extract Topics from AI-Generated Questions**
+This ensures:
+- Only one cached entry per document
+- `upsert` operations work correctly with conflict resolution
 
-**File: `supabase/functions/practice-session/index.ts`**
+---
 
-Modify the AI response tool to include a `topic` field. The AI should classify each question into one of the predefined topic categories.
+### Phase 2: Edge Function Update
 
-**File: Database Migration**
+**File: `supabase/functions/extract-document/index.ts`**
 
-Add a `topic` column to `session_responses` table to store the AI-inferred topic for each question.
+1. Use `.maybeSingle()` instead of `.single()` to handle both zero and one result
+2. Add explicit `onConflict` to the upsert operation for safety
 
-**File: `src/pages/exec/ProgressPage.tsx`**
+```typescript
+// Change cache check query
+const { data: existingContent } = await supabase
+  .from("document_content")
+  .select("*")
+  .eq("material_id", materialId)
+  .maybeSingle();  // <- Changed from .single()
 
-Update the topic progress query to read topics directly from `session_responses.topic` instead of joining through `question_id`.
-
-**C. Make Sessions Clickable with Detail View**
-
-Create a simple session detail page that shows:
-- Session summary (score, duration, persona)
-- Transcript of all Q&A exchanges with per-question scores
-- Strengths/improvements summary
-
-**Files to create/modify:**
-1. Create `src/pages/exec/SessionDetailPage.tsx`
-2. Add route `/exec/progress/:sessionId` in `App.tsx`
-3. Add `onClick` handler to session cards in `ProgressPage.tsx`
-
-**D. Fix React Ref Warnings**
-
-**File: `src/components/ui/badge.tsx`**
-
-Wrap Badge with `React.forwardRef` to properly handle refs.
-
-**File: `src/components/shared/ProgressRing.tsx`**
-
-Wrap ProgressRing with `React.forwardRef` to properly handle refs.
-
-### Phase 3: Fix Input Text Disappearing
-
-**File: `src/pages/exec/PracticeSessionPage.tsx`**
-
-1. Store the recognition instance in a ref so it can be properly controlled
-2. Use `interimResults: false` to only capture final results (prevents overwriting)
-3. Append transcribed text to existing input instead of replacing it
-4. Stop recognition properly when the user clicks the stop button
-5. Add a visual indicator showing whether the mic is actively listening
-
-```text
-Improved approach:
-- recognition.interimResults = false (only capture completed speech)
-- On result: setInput(prev => prev + " " + transcript.trim())
-- Store recognition in a ref to control its lifecycle
-- Properly stop/cleanup on component unmount
+// Add onConflict to upsert
+const { error: upsertError } = await supabase
+  .from("document_content")
+  .upsert({
+    material_id: materialId,
+    extracted_text: extractedText.slice(0, 500000),
+    summary,
+    token_count: tokenCount,
+  }, {
+    onConflict: 'material_id'  // <- Explicit conflict target
+  });
 ```
 
 ---
 
-## Technical Details
+### Phase 3: Frontend Refactor
 
-### Database Migration Required
+**File: `src/pages/exec/PracticeSessionPage.tsx`**
 
-```sql
--- Add topic column to session_responses for AI-classified topics
-ALTER TABLE session_responses 
-ADD COLUMN topic TEXT;
+Replace the `useEffect` extraction logic with a proper React Query hook that:
+
+1. **Caches aggressively**: Uses React Query with `staleTime: Infinity` so cached data never refetches during the session
+2. **Checks DB first**: Queries `document_content` table directly
+3. **Only calls edge function if truly needed**: Only invokes extraction when no cached summary exists
+
+```typescript
+// New hook for document context
+const { data: documentContext, isLoading: isFetchingDocContext } = useQuery({
+  queryKey: ["document-context", eventId],
+  queryFn: async () => {
+    if (!eventMaterials || eventMaterials.length === 0) return "";
+    
+    const summaries: string[] = [];
+    
+    for (const material of eventMaterials) {
+      // Check for cached content using maybeSingle
+      const { data: cached } = await supabase
+        .from("document_content")
+        .select("summary")
+        .eq("material_id", material.id)
+        .maybeSingle();
+      
+      if (cached?.summary && !cached.summary.startsWith("EXTRACTION_FAILED")) {
+        summaries.push(`## ${material.name}\n${cached.summary}`);
+      } else {
+        // Only call edge function if no valid cache exists
+        const response = await supabase.functions.invoke("extract-document", {
+          body: { materialId: material.id },
+        });
+        
+        if (response.data?.summary) {
+          summaries.push(`## ${material.name}\n${response.data.summary}`);
+        }
+      }
+    }
+    
+    return summaries.join("\n\n---\n\n").slice(0, 80000);
+  },
+  enabled: !!eventMaterials && eventMaterials.length > 0,
+  staleTime: Infinity,  // Never refetch during session
+  gcTime: 1000 * 60 * 30,  // Keep in cache for 30 minutes
+});
 ```
 
-### Edge Function Changes
+Key improvements:
+- **React Query caching**: Prevents re-running on component remount
+- **`staleTime: Infinity`**: Once fetched, data is never considered stale
+- **Proper loading state**: `isFetchingDocContext` only true during actual data fetching
+- **`maybeSingle()` usage**: Handles 0 or 1 result gracefully
 
-Modify the `assess_response` tool schema to require a `topic` field:
-```json
-{
-  "topic": {
-    "type": "string",
-    "enum": ["guidance", "margins", "growth", "capital_allocation", "competitive", "regulatory", "esg", "macro", "strategy", "other"],
-    "description": "The primary topic category of this question"
-  }
-}
-```
+---
 
-Save this topic when inserting into `session_responses`.
+### Phase 4: UX Improvements
 
-### New Session Detail Page Structure
+1. **Change loading message**: Replace "Extracting document context..." with:
+   - "Loading document context..." when checking cache
+   - "Preparing document analysis (first time only)..." when actually extracting
 
-```text
-SessionDetailPage
-├── Header (back button, session date, persona avatar/name)
-├── Summary Card
-│   ├── Overall Score (large progress ring)
-│   ├── Duration
-│   └── Questions Answered
-├── Transcript Section
-│   └── For each response:
-│       ├── Question bubble (with topic badge)
-│       ├── User response bubble
-│       └── Feedback (score badge, assessment, improvements)
-```
+2. **Remove redundant state**: Replace `isExtractingDocs` and `documentContext` state with React Query's built-in `data` and `isLoading`
+
+3. **Dependency fix**: Ensure `generateInitialQuestion` waits for `documentContext` properly using React Query's `enabled` pattern
 
 ---
 
@@ -156,23 +170,24 @@ SessionDetailPage
 
 | File | Changes |
 |------|---------|
-| `src/pages/exec/PracticeSessionPage.tsx` | Fix doc loading indicator, fix voice input, calculate overall score on end |
-| `src/pages/exec/ProgressPage.tsx` | Update topic query, add session click handlers |
-| `src/pages/exec/SessionDetailPage.tsx` | **NEW** - Session detail view |
-| `src/App.tsx` | Add route for session detail |
-| `src/components/ui/badge.tsx` | Add forwardRef |
-| `src/components/shared/ProgressRing.tsx` | Add forwardRef |
-| `supabase/functions/practice-session/index.ts` | Add topic classification to AI output |
-| Database migration | Add `topic` column to `session_responses` |
+| Database migration | Add unique constraint, clean duplicates |
+| `supabase/functions/extract-document/index.ts` | Use `maybeSingle()`, add `onConflict` |
+| `src/pages/exec/PracticeSessionPage.tsx` | Replace `useEffect` with React Query hook, update loading UI |
 
 ---
 
-## Priority Order
+## Expected Behavior After Fix
 
-1. **High Priority**: Fix voice input (Issue 3) - blocks core user experience
-2. **High Priority**: Calculate overall score on session end - shows 0% everywhere
-3. **Medium Priority**: Add topic classification to AI questions - enables topic mastery
-4. **Medium Priority**: Make sessions clickable with detail page - improves UX
-5. **Low Priority**: Fix document loading indicator - cosmetic improvement
-6. **Low Priority**: Fix React ref warnings - console cleanup
+1. **First session with a document**: 
+   - Shows "Preparing document analysis (first time only)..."
+   - Calls edge function to extract and cache
+   - Stores in `document_content` table
 
+2. **Subsequent sessions with same document**:
+   - Shows "Loading document context..." briefly (DB query only)
+   - Returns cached summary from database in ~200ms
+   - **No edge function call, no AI summarization**
+
+3. **Different document selected**:
+   - Triggers new extraction only for that document
+   - Cache remains for previously extracted documents
