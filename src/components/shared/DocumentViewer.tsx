@@ -3,7 +3,6 @@ import { ExternalLink, Download } from "lucide-react";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -33,11 +32,23 @@ export function DocumentViewer({
   const handleOpenChange = async (isOpen: boolean) => {
     if (isOpen && document) {
       setLoading(true);
-      const { data } = await supabase.storage
-        .from(bucket)
-        .createSignedUrl(document.file_path, 3600); // 1 hour expiry
-      setSignedUrl(data?.signedUrl || null);
-      setLoading(false);
+      try {
+        const { data, error } = await supabase.storage
+          .from(bucket)
+          .createSignedUrl(document.file_path, 3600); // 1 hour expiry
+        
+        if (error) {
+          console.error("Error creating signed URL:", error);
+          setSignedUrl(null);
+        } else {
+          setSignedUrl(data?.signedUrl || null);
+        }
+      } catch (err) {
+        console.error("Failed to get signed URL:", err);
+        setSignedUrl(null);
+      } finally {
+        setLoading(false);
+      }
     } else {
       setSignedUrl(null);
     }
@@ -70,7 +81,7 @@ export function DocumentViewer({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-5xl h-[90vh] flex flex-col p-0">
-        <DialogHeader className="px-6 py-4 border-b flex-shrink-0">
+        <div className="px-6 py-4 border-b flex-shrink-0">
           <div className="flex items-center justify-between">
             <DialogTitle className="truncate pr-4">{document?.name}</DialogTitle>
             <div className="flex items-center gap-2">
@@ -90,7 +101,7 @@ export function DocumentViewer({
               )}
             </div>
           </div>
-        </DialogHeader>
+        </div>
         <div className="flex-1 overflow-hidden flex items-center justify-center">
           {loading ? (
             <div className="text-muted-foreground">Loading document...</div>
