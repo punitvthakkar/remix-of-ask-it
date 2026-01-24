@@ -1,87 +1,119 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, Upload, Search, FolderOpen } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useNavigate } from "react-router-dom";
+import { FileText, Search, FolderOpen, Calendar, File, FileSpreadsheet, Presentation } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { Button } from "@/components/ui/button";
 
-interface StorageFile {
-  name: string;
+interface EventMaterial {
   id: string;
-  updated_at: string;
+  name: string;
+  file_path: string;
+  file_type: string;
+  file_size: number | null;
   created_at: string;
-  last_accessed_at: string;
-  metadata: Record<string, any>;
+  event_id: string;
+  event_title: string;
 }
 
 export function DocumentsPage() {
   const { profile } = useAuth();
-  const { toast } = useToast();
+  const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
-  const [isUploading, setIsUploading] = useState(false);
+  const [eventFilter, setEventFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
 
-  const { data: documents, isLoading, refetch } = useQuery({
-    queryKey: ["documents", profile?.organization_id],
+  const { data: materials, isLoading } = useQuery({
+    queryKey: ["event-materials-library", profile?.organization_id],
     queryFn: async () => {
       if (!profile?.organization_id) return [];
-      
-      const { data, error } = await supabase.storage
-        .from("documents")
-        .list(profile.organization_id);
+
+      const { data, error } = await supabase
+        .from("event_materials")
+        .select(`
+          id,
+          name,
+          file_path,
+          file_type,
+          file_size,
+          created_at,
+          event_id,
+          events!inner(id, title, organization_id)
+        `)
+        .eq("events.organization_id", profile.organization_id)
+        .order("created_at", { ascending: false });
 
       if (error) throw error;
-      return data as StorageFile[];
+
+      return (data || []).map((m: any) => ({
+        id: m.id,
+        name: m.name,
+        file_path: m.file_path,
+        file_type: m.file_type,
+        file_size: m.file_size,
+        created_at: m.created_at,
+        event_id: m.event_id,
+        event_title: m.events?.title || "Unknown Event",
+      })) as EventMaterial[];
     },
     enabled: !!profile?.organization_id,
   });
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !profile?.organization_id) return;
+  // Get unique events for filter dropdown
+  const uniqueEvents = useMemo(() => {
+    if (!materials) return [];
+    const eventsMap = new Map<string, string>();
+    materials.forEach((m) => eventsMap.set(m.event_id, m.event_title));
+    return Array.from(eventsMap.entries()).map(([id, title]) => ({ id, title }));
+  }, [materials]);
 
-    setIsUploading(true);
-    try {
-      const filePath = `${profile.organization_id}/${Date.now()}_${file.name}`;
-      const { error } = await supabase.storage
-        .from("documents")
-        .upload(filePath, file);
+  // Get unique file types for filter dropdown
+  const uniqueTypes = useMemo(() => {
+    if (!materials) return [];
+    const types = new Set(materials.map((m) => getFileCategory(m.file_type)));
+    return Array.from(types);
+  }, [materials]);
 
-      if (error) throw error;
-      toast({ title: "Document uploaded successfully" });
-      refetch();
-    } catch (error: any) {
-      toast({
-        title: "Upload failed",
-        description: error.message,
-        variant: "destructive",
-      });
-    } finally {
-      setIsUploading(false);
+  // Filter materials
+  const filteredMaterials = useMemo(() => {
+    if (!materials) return [];
+    return materials.filter((m) => {
+      const matchesSearch = m.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesEvent = eventFilter === "all" || m.event_id === eventFilter;
+      const matchesType = typeFilter === "all" || getFileCategory(m.file_type) === typeFilter;
+      return matchesSearch && matchesEvent && matchesType;
+    });
+  }, [materials, searchQuery, eventFilter, typeFilter]);
+
+  const getFileIcon = (fileType: string) => {
+    const type = fileType.toLowerCase();
+    if (type.includes("pdf")) return <FileText className="h-8 w-8 text-destructive" />;
+    if (type.includes("presentation") || type.includes("pptx") || type.includes("ppt")) {
+      return <Presentation className="h-8 w-8 text-orange-500" />;
     }
+    if (type.includes("spreadsheet") || type.includes("xlsx") || type.includes("xls")) {
+      return <FileSpreadsheet className="h-8 w-8 text-green-600" />;
+    }
+    if (type.includes("document") || type.includes("docx") || type.includes("doc")) {
+      return <FileText className="h-8 w-8 text-primary" />;
+    }
+    return <File className="h-8 w-8 text-muted-foreground" />;
   };
 
-  const filteredDocuments = documents?.filter((doc) =>
-    doc.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const getFileIcon = (name: string) => {
-    const ext = name.split(".").pop()?.toLowerCase();
-    return <FileText className="h-8 w-8 text-muted-foreground" />;
-  };
-
-  const formatFileSize = (bytes?: number) => {
-    if (!bytes) return "Unknown size";
+  const formatFileSize = (bytes: number | null) => {
+    if (!bytes) return "";
     const kb = bytes / 1024;
     if (kb < 1024) return `${kb.toFixed(1)} KB`;
     return `${(kb / 1024).toFixed(1)} MB`;
@@ -89,8 +121,8 @@ export function DocumentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <div className="relative flex-1">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+        <div className="relative flex-1 w-full">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search documents..."
@@ -99,20 +131,33 @@ export function DocumentsPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
-        <div>
-          <input
-            type="file"
-            id="doc-upload"
-            className="hidden"
-            accept=".pdf,.doc,.docx,.pptx,.xlsx"
-            onChange={handleUpload}
-          />
-          <Button asChild disabled={isUploading}>
-            <label htmlFor="doc-upload" className="cursor-pointer">
-              <Upload className="mr-2 h-4 w-4" />
-              Upload Document
-            </label>
-          </Button>
+        <div className="flex gap-2 w-full sm:w-auto">
+          <Select value={eventFilter} onValueChange={setEventFilter}>
+            <SelectTrigger className="w-full sm:w-[180px]">
+              <SelectValue placeholder="Filter by event" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Events</SelectItem>
+              {uniqueEvents.map((event) => (
+                <SelectItem key={event.id} value={event.id}>
+                  {event.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={typeFilter} onValueChange={setTypeFilter}>
+            <SelectTrigger className="w-full sm:w-[140px]">
+              <SelectValue placeholder="File type" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Types</SelectItem>
+              {uniqueTypes.map((type) => (
+                <SelectItem key={type} value={type}>
+                  {type}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -122,33 +167,56 @@ export function DocumentsPage() {
             <div key={i} className="h-24 rounded-lg bg-muted animate-pulse" />
           ))}
         </div>
-      ) : !filteredDocuments?.length ? (
+      ) : !filteredMaterials?.length ? (
         <EmptyState
           icon={FolderOpen}
-          title="No documents yet"
-          description="Upload your first document to get started"
+          title="No documents found"
+          description={
+            materials?.length === 0
+              ? "Documents are uploaded within specific events. Create an event and upload materials there to see them here."
+              : "No documents match your current filters."
+          }
           action={
-            <Button asChild>
-              <label htmlFor="doc-upload" className="cursor-pointer">
-                <Upload className="mr-2 h-4 w-4" />
-                Upload Document
-              </label>
-            </Button>
+            materials?.length === 0 ? (
+              <Button onClick={() => navigate("/ir/events/new")}>
+                <Calendar className="mr-2 h-4 w-4" />
+                Create Event
+              </Button>
+            ) : undefined
           }
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredDocuments.map((doc) => (
-            <Card key={doc.id} className="hover:shadow-md transition-shadow cursor-pointer">
-              <CardContent className="flex items-center gap-4 p-4">
-                {getFileIcon(doc.name)}
+          {filteredMaterials.map((material) => (
+            <Card
+              key={material.id}
+              className="hover:shadow-md transition-shadow cursor-pointer"
+              onClick={() => navigate(`/ir/events/${material.event_id}`)}
+            >
+              <CardContent className="flex items-start gap-4 p-4">
+                {getFileIcon(material.file_type)}
                 <div className="flex-1 min-w-0">
-                  <p className="font-medium truncate">
-                    {doc.name.replace(/^\d+_/, "")}
+                  <p className="font-medium truncate" title={material.name}>
+                    {material.name}
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    {format(new Date(doc.created_at), "MMM d, yyyy")}
-                  </p>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(`/ir/events/${material.event_id}`);
+                    }}
+                    className="text-sm text-primary hover:underline truncate block"
+                  >
+                    {material.event_title}
+                  </button>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
+                    <span>{format(new Date(material.created_at), "MMM d, yyyy")}</span>
+                    {material.file_size && (
+                      <>
+                        <span>•</span>
+                        <span>{formatFileSize(material.file_size)}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -157,4 +225,13 @@ export function DocumentsPage() {
       )}
     </div>
   );
+}
+
+function getFileCategory(fileType: string): string {
+  const type = fileType.toLowerCase();
+  if (type.includes("pdf")) return "PDF";
+  if (type.includes("presentation") || type.includes("pptx") || type.includes("ppt")) return "Presentation";
+  if (type.includes("spreadsheet") || type.includes("xlsx") || type.includes("xls")) return "Spreadsheet";
+  if (type.includes("document") || type.includes("docx") || type.includes("doc")) return "Document";
+  return "Other";
 }

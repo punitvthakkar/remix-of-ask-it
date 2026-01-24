@@ -17,7 +17,7 @@ export function LibraryPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Library</h1>
         <p className="text-muted-foreground">
-          Manage your Q&A bank, personas, and documents
+          Browse Q&A bank, personas, and event documents
         </p>
       </div>
 
