@@ -15,13 +15,52 @@ interface PersonaTraits {
   style: string;
 }
 
+async function generateInitialQuestion(apiKey: string, traits?: PersonaTraits): Promise<string> {
+  const style = traits?.style || "professional";
+  const aggressiveness = traits?.aggressiveness || 5;
+  const focusAreas = traits?.focus_areas?.length ? traits.focus_areas.join(", ") : "general business performance";
+  
+  const prompt = `You are an investor analyst with a ${style} communication style and aggressiveness level of ${aggressiveness}/10.
+Generate a single opening question for a corporate executive practice Q&A session.
+Focus areas: ${focusAreas}
+
+The question should be:
+- Relevant to investor relations and earnings discussions
+- Appropriately challenging based on your aggressiveness level
+- Clear and specific
+- Something an actual analyst would ask
+
+Return ONLY the question text, nothing else.`;
+
+  const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "google/gemini-3-flash-preview",
+      messages: [{ role: "user", content: prompt }],
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to generate initial question: ${response.status}`);
+  }
+
+  const data = await response.json();
+  const question = data.choices?.[0]?.message?.content?.trim();
+  
+  return question || "What are your key priorities for driving shareholder value over the next 12 months?";
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const { sessionId, personaId, userResponse, questionText, personaTraits } =
+    const { sessionId, personaId, userResponse, questionText, personaTraits, action } =
       await req.json();
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -32,6 +71,15 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseKey);
+
+    // Handle session start - generate initial question
+    if (action === "start") {
+      const initialQuestion = await generateInitialQuestion(LOVABLE_API_KEY, personaTraits);
+      return new Response(
+        JSON.stringify({ initialQuestion }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     // Get more questions for follow-up
     const { data: questions } = await supabase
