@@ -65,14 +65,14 @@ Generate a question that:
 
   prompt += `\n\nReturn ONLY the question text, nothing else.`;
 
-  const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "openai/gpt-5.2",
+      model: "gpt-4.1",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.7,
     }),
@@ -107,9 +107,9 @@ serve(async (req) => {
       action 
     } = requestBody;
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
+    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
+    if (!OPENAI_API_KEY) {
+      throw new Error("OPENAI_API_KEY is not configured");
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -119,7 +119,7 @@ serve(async (req) => {
     // Handle session start - generate initial question
     if (action === "start") {
       const initialQuestion = await generateInitialQuestion(
-        LOVABLE_API_KEY, 
+        OPENAI_API_KEY, 
         personaTraits,
         sampleQuestions,
         documentContext
@@ -144,17 +144,17 @@ serve(async (req) => {
       documentContext
     );
 
-    // Call Lovable AI Gateway with GPT-5.2
+    // Call OpenAI API directly with GPT-4.1
     const aiResponse = await fetch(
-      "https://ai.gateway.lovable.dev/v1/chat/completions",
+      "https://api.openai.com/v1/chat/completions",
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          Authorization: `Bearer ${OPENAI_API_KEY}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "openai/gpt-5.2",
+          model: "gpt-4.1",
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
