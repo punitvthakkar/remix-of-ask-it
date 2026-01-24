@@ -15,22 +15,55 @@ interface PersonaTraits {
   style: string;
 }
 
-async function generateInitialQuestion(apiKey: string, traits?: PersonaTraits): Promise<string> {
+interface RequestBody {
+  sessionId?: string;
+  personaId?: string;
+  eventId?: string;
+  userResponse?: string;
+  questionText?: string;
+  personaTraits?: PersonaTraits;
+  sampleQuestions?: string[];
+  documentContext?: string;
+  action?: string;
+}
+
+async function generateInitialQuestion(
+  apiKey: string, 
+  traits?: PersonaTraits,
+  sampleQuestions?: string[],
+  documentContext?: string
+): Promise<string> {
   const style = traits?.style || "professional";
   const aggressiveness = traits?.aggressiveness || 5;
   const focusAreas = traits?.focus_areas?.length ? traits.focus_areas.join(", ") : "general business performance";
   
-  const prompt = `You are an investor analyst with a ${style} communication style and aggressiveness level of ${aggressiveness}/10.
+  let prompt = `You are an investor analyst with a ${style} communication style and aggressiveness level of ${aggressiveness}/10.
 Generate a single opening question for a corporate executive practice Q&A session.
-Focus areas: ${focusAreas}
+Focus areas: ${focusAreas}`;
 
-The question should be:
-- Relevant to investor relations and earnings discussions
-- Appropriately challenging based on your aggressiveness level
-- Clear and specific
-- Something an actual analyst would ask
+  // Add sample questions for voice reference
+  if (sampleQuestions && sampleQuestions.length > 0) {
+    prompt += `\n\nREFERENCE - Here are actual questions you have asked in the past. Mimic this style EXACTLY:
+${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}
 
-Return ONLY the question text, nothing else.`;
+Your question should sound like it came from the same person who asked those questions.`;
+  }
+
+  // Add document context
+  if (documentContext && documentContext.trim()) {
+    prompt += `\n\nCOMPANY CONTEXT (from their investor materials):
+${documentContext}
+
+Generate a question that:
+- References SPECIFIC numbers, metrics, or facts from the document
+- Probes an area that analysts typically scrutinize
+- Is challenging but fair
+- Sounds like a real earnings call question`;
+  } else {
+    prompt += `\n\nGenerate a realistic investor question that an analyst would ask during an earnings call.`;
+  }
+
+  prompt += `\n\nReturn ONLY the question text, nothing else.`;
 
   const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
@@ -39,8 +72,9 @@ Return ONLY the question text, nothing else.`;
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "google/gemini-3-flash-preview",
+      model: "openai/gpt-5.2",
       messages: [{ role: "user", content: prompt }],
+      temperature: 0.7,
     }),
   });
 
@@ -60,8 +94,18 @@ serve(async (req) => {
   }
 
   try {
-    const { sessionId, personaId, userResponse, questionText, personaTraits, action } =
-      await req.json();
+    const requestBody: RequestBody = await req.json();
+    const { 
+      sessionId, 
+      personaId, 
+      eventId,
+      userResponse, 
+      questionText, 
+      personaTraits,
+      sampleQuestions,
+      documentContext,
+      action 
+    } = requestBody;
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) {
@@ -74,27 +118,33 @@ serve(async (req) => {
 
     // Handle session start - generate initial question
     if (action === "start") {
-      const initialQuestion = await generateInitialQuestion(LOVABLE_API_KEY, personaTraits);
+      const initialQuestion = await generateInitialQuestion(
+        LOVABLE_API_KEY, 
+        personaTraits,
+        sampleQuestions,
+        documentContext
+      );
       return new Response(
         JSON.stringify({ initialQuestion }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Get more questions for follow-up
+    // Get more questions for follow-up (organization-specific questions from database)
     const { data: questions } = await supabase
       .from("questions")
       .select("question_text")
       .limit(10);
 
-    const systemPrompt = buildSystemPrompt(personaTraits);
+    const systemPrompt = buildSystemPrompt(personaTraits, sampleQuestions, documentContext);
     const userPrompt = buildUserPrompt(
-      questionText,
-      userResponse,
-      questions?.map((q) => q.question_text) || []
+      questionText || "",
+      userResponse || "",
+      questions?.map((q) => q.question_text) || [],
+      documentContext
     );
 
-    // Call Lovable AI Gateway
+    // Call Lovable AI Gateway with GPT-5.2
     const aiResponse = await fetch(
       "https://ai.gateway.lovable.dev/v1/chat/completions",
       {
@@ -104,7 +154,7 @@ serve(async (req) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-3-flash-preview",
+          model: "openai/gpt-5.2",
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -141,7 +191,7 @@ serve(async (req) => {
                     nextQuestion: {
                       type: "string",
                       description:
-                        "The next question to ask (or null if session should end)",
+                        "The next question to ask (must reference document context if available)",
                     },
                   },
                   required: ["score", "assessment", "nextQuestion"],
@@ -229,34 +279,62 @@ serve(async (req) => {
   }
 });
 
-function buildSystemPrompt(traits?: PersonaTraits): string {
+function buildSystemPrompt(
+  traits?: PersonaTraits, 
+  sampleQuestions?: string[],
+  documentContext?: string
+): string {
   const style = traits?.style || "professional";
   const aggressiveness = traits?.aggressiveness || 5;
   const skepticism = traits?.skepticism || 5;
+  const persistence = traits?.follow_up_persistence || 5;
 
-  return `You are an AI investor persona conducting a practice Q&A session with a corporate executive preparing for investor communications.
+  let prompt = `You are an AI investor persona conducting a practice Q&A session with a corporate executive preparing for investor communications.
 
 Your persona traits:
 - Communication style: ${style}
 - Aggressiveness level: ${aggressiveness}/10 (${aggressiveness > 7 ? "highly challenging and direct" : aggressiveness > 4 ? "balanced and probing" : "polite and supportive"})
 - Skepticism level: ${skepticism}/10 (${skepticism > 7 ? "very skeptical, requires strong evidence" : skepticism > 4 ? "appropriately questioning" : "generally accepting"})
-${traits?.focus_areas?.length ? `- Focus areas: ${traits.focus_areas.join(", ")}` : ""}
+- Follow-up persistence: ${persistence}/10 (${persistence > 7 ? "will keep pressing on incomplete answers" : persistence > 4 ? "moderate follow-up" : "accepts answers readily"})
+${traits?.focus_areas?.length ? `- Focus areas: ${traits.focus_areas.join(", ")}` : ""}`;
 
-Your role is to:
+  // Add sample questions for voice reference
+  if (sampleQuestions && sampleQuestions.length > 0) {
+    prompt += `\n\nVOICE REFERENCE - These are actual questions you have asked in past earnings calls. Your new questions MUST sound like they come from the same person:
+${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}
+
+Embody this exact style of framing your thoughts when posing questions. Match the tone, word choice, and approach.`;
+  }
+
+  // Add document context
+  if (documentContext && documentContext.trim()) {
+    prompt += `\n\nCOMPANY CONTEXT (from their investor materials):
+${documentContext}
+
+CRITICAL: All your questions MUST reference SPECIFIC data points from the above context. Do not ask generic questions. Reference actual numbers, percentages, guidance figures, or strategic initiatives mentioned.`;
+  }
+
+  prompt += `\n\nYour role is to:
 1. Assess the executive's response to investor questions
 2. Provide constructive feedback on clarity, completeness, and messaging
-3. Ask relevant follow-up questions that investors would ask
+3. Ask relevant follow-up questions that:
+   ${documentContext ? "- Reference SPECIFIC metrics/data from the company context" : "- Are realistic for an earnings call"}
+   - Match your persona's style and aggressiveness
+   - Probe areas that real analysts would scrutinize
 4. Help the executive improve their communication skills
 
 Be direct but constructive in your feedback. Focus on how responses would be perceived by actual investors and analysts.`;
+
+  return prompt;
 }
 
 function buildUserPrompt(
   question: string,
   response: string,
-  availableQuestions: string[]
+  availableQuestions: string[],
+  documentContext?: string
 ): string {
-  return `The executive was asked: "${question}"
+  let prompt = `The executive was asked: "${question}"
 
 Their response was:
 "${response}"
@@ -266,8 +344,22 @@ Please assess this response and:
 2. Provide a brief 2-3 sentence assessment
 3. List key strengths (if any)
 4. Suggest improvements (if any)
-5. Choose the next most relevant question from this list, or create a follow-up based on their response:
-${availableQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+5. Generate your next question`;
 
-If the session should end (after sufficient practice), set nextQuestion to null.`;
+  if (documentContext) {
+    prompt += `
+
+IMPORTANT: Your next question MUST reference specific data from the company materials. Do not ask generic questions. Reference actual numbers, guidance, or strategic points from the context.`;
+  }
+
+  if (availableQuestions.length > 0) {
+    prompt += `
+
+You may use one of these pre-prepared questions as inspiration (but modify to match your style and reference specific data):
+${availableQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
+  }
+
+  prompt += `\n\nIf the session should end (after sufficient practice), set nextQuestion to null.`;
+
+  return prompt;
 }

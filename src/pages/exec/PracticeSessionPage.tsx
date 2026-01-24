@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Loader2,
   CheckCircle,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,6 +38,10 @@ interface Message {
   };
 }
 
+interface PersonaWithSampleQuestions extends Persona {
+  sample_questions?: string[];
+}
+
 export function PracticeSessionPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -44,6 +49,7 @@ export function PracticeSessionPage() {
   const { toast } = useToast();
 
   const personaId = searchParams.get("persona");
+  const eventId = searchParams.get("event");
   const mode = searchParams.get("mode") || "full";
 
   const [messages, setMessages] = useState<Message[]>([]);
@@ -53,8 +59,11 @@ export function PracticeSessionPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [questionCount, setQuestionCount] = useState(0);
   const [showEndDialog, setShowEndDialog] = useState(false);
+  const [documentContext, setDocumentContext] = useState<string>("");
+  const [isExtractingDocs, setIsExtractingDocs] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  // Fetch persona with sample_questions
   const { data: persona } = useQuery({
     queryKey: ["persona", personaId],
     queryFn: async () => {
@@ -69,7 +78,8 @@ export function PracticeSessionPage() {
       return {
         ...data,
         traits: parsePersonaTraits(data.traits),
-      } as Persona;
+        sample_questions: data.sample_questions || [],
+      } as PersonaWithSampleQuestions;
     },
     enabled: !!personaId,
   });
@@ -91,9 +101,71 @@ export function PracticeSessionPage() {
     enabled: !!profile?.organization_id,
   });
 
-  // Generate initial question from AI if no database questions exist
+  // Fetch and extract document content for the event
+  const { data: eventMaterials } = useQuery({
+    queryKey: ["event-materials", eventId],
+    queryFn: async () => {
+      if (!eventId) return [];
+      const { data, error } = await supabase
+        .from("event_materials")
+        .select("id, name, file_path, file_type")
+        .eq("event_id", eventId);
+
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: !!eventId,
+  });
+
+  // Extract document content when materials are loaded
+  useEffect(() => {
+    const extractDocuments = async () => {
+      if (!eventMaterials || eventMaterials.length === 0) return;
+
+      setIsExtractingDocs(true);
+      const summaries: string[] = [];
+
+      for (const material of eventMaterials) {
+        try {
+          // Check if we have cached content
+          const { data: cached } = await supabase
+            .from("document_content")
+            .select("summary")
+            .eq("material_id", material.id)
+            .single();
+
+          if (cached?.summary) {
+            summaries.push(`## ${material.name}\n${cached.summary}`);
+          } else {
+            // Extract new content
+            const response = await supabase.functions.invoke("extract-document", {
+              body: { materialId: material.id },
+            });
+
+            if (response.data?.summary) {
+              summaries.push(`## ${material.name}\n${response.data.summary}`);
+            }
+          }
+        } catch (error) {
+          console.error(`Failed to extract ${material.name}:`, error);
+        }
+      }
+
+      const combinedContext = summaries.join("\n\n---\n\n");
+      // Truncate to ~20k tokens worth (~80k chars) to leave room for conversation
+      setDocumentContext(combinedContext.slice(0, 80000));
+      setIsExtractingDocs(false);
+    };
+
+    extractDocuments();
+  }, [eventMaterials]);
+
+  // Generate initial question from AI
   const generateInitialQuestion = async () => {
     if (!persona || !sessionId) return;
+    
+    // Wait for document extraction if in progress
+    if (isExtractingDocs) return;
     
     setIsLoading(true);
     try {
@@ -101,8 +173,11 @@ export function PracticeSessionPage() {
         body: {
           sessionId,
           personaId,
+          eventId,
           action: "start",
           personaTraits: persona.traits,
+          sampleQuestions: persona.sample_questions,
+          documentContext,
         },
       });
 
@@ -134,6 +209,7 @@ export function PracticeSessionPage() {
         .insert({
           user_id: user.id,
           persona_id: personaId,
+          event_id: eventId || null,
           session_type: mode,
           status: "in_progress",
         })
@@ -153,27 +229,14 @@ export function PracticeSessionPage() {
     };
 
     createSession();
-  }, [user?.id, personaId, mode]);
+  }, [user?.id, personaId, eventId, mode]);
 
-  // Start with initial question
+  // Start with initial question after session is created and docs are extracted
   useEffect(() => {
-    if (persona && messages.length === 0 && sessionId) {
-      if (questions?.length) {
-        // Use database questions if available
-        const initialQuestion = questions[0];
-        setMessages([
-          {
-            role: "assistant",
-            content: initialQuestion.question_text,
-          },
-        ]);
-        setQuestionCount(1);
-      } else {
-        // Generate AI question if no database questions
-        generateInitialQuestion();
-      }
+    if (persona && sessionId && messages.length === 0 && !isExtractingDocs) {
+      generateInitialQuestion();
     }
-  }, [persona, questions, sessionId]);
+  }, [persona, sessionId, isExtractingDocs]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -194,9 +257,12 @@ export function PracticeSessionPage() {
         body: {
           sessionId,
           personaId,
+          eventId,
           userResponse: userMessage,
           questionText: messages[messages.length - 1]?.content,
           personaTraits: persona?.traits,
+          sampleQuestions: persona?.sample_questions,
+          documentContext,
         },
       });
 
@@ -323,6 +389,12 @@ export function PracticeSessionPage() {
               </div>
             </div>
           )}
+          {eventId && documentContext && (
+            <Badge variant="secondary" className="ml-2">
+              <FileText className="h-3 w-3 mr-1" />
+              Document-grounded
+            </Badge>
+          )}
         </div>
         <div className="flex items-center gap-4">
           <div className="text-right">
@@ -333,6 +405,14 @@ export function PracticeSessionPage() {
           </div>
         </div>
       </div>
+
+      {/* Loading document extraction indicator */}
+      {isExtractingDocs && (
+        <div className="bg-muted/50 p-3 flex items-center justify-center gap-2 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>Extracting document context for grounded questions...</span>
+        </div>
+      )}
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">

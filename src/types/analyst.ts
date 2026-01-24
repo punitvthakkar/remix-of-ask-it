@@ -27,4 +27,5 @@ export interface ExtractedAnalystProfile {
     focus_areas: string[];
     style: string;
   };
+  sampleQuestions?: string[];
 }

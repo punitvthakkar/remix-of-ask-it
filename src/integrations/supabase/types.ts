@@ -59,6 +59,44 @@ export type Database = {
           },
         ]
       }
+      document_content: {
+        Row: {
+          created_at: string
+          extracted_text: string
+          id: string
+          material_id: string
+          summary: string | null
+          token_count: number | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          extracted_text: string
+          id?: string
+          material_id: string
+          summary?: string | null
+          token_count?: number | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          extracted_text?: string
+          id?: string
+          material_id?: string
+          summary?: string | null
+          token_count?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_content_material_id_fkey"
+            columns: ["material_id"]
+            isOneToOne: false
+            referencedRelation: "event_materials"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_materials: {
         Row: {
           created_at: string
@@ -265,6 +303,7 @@ export type Database = {
           is_preset: boolean
           name: string
           organization_id: string | null
+          sample_questions: Json | null
           traits: Json
           updated_at: string
         }
@@ -278,6 +317,7 @@ export type Database = {
           is_preset?: boolean
           name: string
           organization_id?: string | null
+          sample_questions?: Json | null
           traits?: Json
           updated_at?: string
         }
@@ -291,6 +331,7 @@ export type Database = {
           is_preset?: boolean
           name?: string
           organization_id?: string | null
+          sample_questions?: Json | null
           traits?: Json
           updated_at?: string
         }

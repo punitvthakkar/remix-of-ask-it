@@ -85,6 +85,7 @@ export function TranscriptAnalyzer({
           focus_areas: profileData.suggestedTraits.focus_areas,
           style: profileData.suggestedTraits.style,
         },
+        sample_questions: profileData.sampleQuestions || [],
         organization_id: profile.organization_id,
         created_by: user.id,
         is_preset: false,
