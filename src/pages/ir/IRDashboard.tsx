@@ -13,21 +13,74 @@ import { Event } from '@/types/database';
 export function IRDashboard() {
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const orgId = profile?.organization_id;
 
   const { data: events, isLoading: eventsLoading } = useQuery({
-    queryKey: ['events', profile?.organization_id],
+    queryKey: ['events', orgId],
     queryFn: async () => {
-      if (!profile?.organization_id) return [];
+      if (!orgId) return [];
       const { data, error } = await supabase
         .from('events')
         .select('*')
-        .eq('organization_id', profile.organization_id)
+        .eq('organization_id', orgId)
         .order('event_date', { ascending: true })
         .limit(5);
       if (error) throw error;
       return data as Event[];
     },
-    enabled: !!profile?.organization_id,
+    enabled: !!orgId,
+  });
+
+  // Fetch questions count
+  const { data: questionsCount } = useQuery({
+    queryKey: ['questions-count', orgId],
+    queryFn: async () => {
+      if (!orgId) return 0;
+      const { count, error } = await supabase
+        .from('questions')
+        .select('*', { count: 'exact', head: true })
+        .eq('organization_id', orgId)
+        .eq('is_active', true);
+      if (error) throw error;
+      return count || 0;
+    },
+    enabled: !!orgId,
+  });
+
+  // Fetch practice sessions count for the org
+  const { data: sessionsCount } = useQuery({
+    queryKey: ['sessions-count', orgId],
+    queryFn: async () => {
+      if (!orgId) return 0;
+      // Get all completed sessions for users in this org
+      const { data, error } = await supabase
+        .from('practice_sessions')
+        .select('id, profiles!inner(organization_id)')
+        .eq('status', 'completed');
+      
+      if (error) throw error;
+      // Filter by org
+      const orgSessions = data?.filter(
+        (s: any) => s.profiles?.organization_id === orgId
+      ) || [];
+      return orgSessions.length;
+    },
+    enabled: !!orgId,
+  });
+
+  // Fetch team members count
+  const { data: teamCount } = useQuery({
+    queryKey: ['team-count', orgId],
+    queryFn: async () => {
+      if (!orgId) return 0;
+      const { count, error } = await supabase
+        .from('profiles')
+        .select('*', { count: 'exact', head: true })
+        .eq('organization_id', orgId);
+      if (error) throw error;
+      return count || 0;
+    },
+    enabled: !!orgId,
   });
 
   const upcomingEvents = events?.filter(e => e.status === 'upcoming') || [];
@@ -56,31 +109,40 @@ export function IRDashboard() {
             <div className="text-2xl font-bold">{upcomingEvents.length}</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card 
+          className="cursor-pointer hover:border-primary transition-colors"
+          onClick={() => navigate('/ir/questions')}
+        >
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Q&A Bank</CardTitle>
             <FileText className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">--</div>
+            <div className="text-2xl font-bold">{questionsCount ?? 0}</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className="cursor-pointer hover:border-primary transition-colors"
+          onClick={() => navigate('/ir/analytics')}
+        >
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Practice Sessions</CardTitle>
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">--</div>
+            <div className="text-2xl font-bold">{sessionsCount ?? 0}</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className="cursor-pointer hover:border-primary transition-colors"
+          onClick={() => navigate('/ir/team')}
+        >
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Team Members</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">--</div>
+            <div className="text-2xl font-bold">{teamCount ?? 0}</div>
           </CardContent>
         </Card>
       </div>

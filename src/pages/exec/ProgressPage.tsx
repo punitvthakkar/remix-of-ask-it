@@ -21,20 +21,27 @@ import {
 } from "@/components/ui/card";
 import { ProgressRing } from "@/components/shared/ProgressRing";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
-import { TOPIC_LABELS, type PracticeSession, type Persona } from "@/types/database";
+import { TOPIC_LABELS, type PracticeSession, type Persona, type TopicCategory } from "@/types/database";
 
 interface SessionWithPersona extends PracticeSession {
   persona: Persona | null;
 }
 
+interface TopicProgress {
+  topic: TopicCategory;
+  score: number;
+  practiced: number;
+}
+
 export function ProgressPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
 
-  const { data: sessions, isLoading } = useQuery({
+  const { data: sessions, isLoading: sessionsLoading } = useQuery({
     queryKey: ["practice-sessions", user?.id],
     queryFn: async () => {
       if (!user?.id) return [];
@@ -60,6 +67,65 @@ export function ProgressPage() {
     enabled: !!user?.id,
   });
 
+  // Fetch session responses with question topics for topic mastery
+  const { data: topicProgress, isLoading: topicLoading } = useQuery({
+    queryKey: ["topic-progress", user?.id, profile?.organization_id],
+    queryFn: async () => {
+      if (!user?.id || !profile?.organization_id) return [];
+
+      // Get all session IDs for this user
+      const { data: userSessions, error: sessionsError } = await supabase
+        .from("practice_sessions")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("status", "completed");
+
+      if (sessionsError) throw sessionsError;
+      
+      const sessionIds = userSessions?.map((s) => s.id) || [];
+      if (sessionIds.length === 0) return [];
+
+      // Get responses with their question topics
+      const { data: responses, error: respError } = await supabase
+        .from("session_responses")
+        .select(`
+          score,
+          question_id,
+          question:questions(topic)
+        `)
+        .in("session_id", sessionIds)
+        .not("question_id", "is", null);
+
+      if (respError) throw respError;
+
+      // Aggregate by topic
+      const topicStats: Record<string, { totalScore: number; count: number }> = {};
+      
+      responses?.forEach((r: any) => {
+        const topic = r.question?.topic;
+        if (topic && r.score !== null) {
+          if (!topicStats[topic]) {
+            topicStats[topic] = { totalScore: 0, count: 0 };
+          }
+          topicStats[topic].totalScore += r.score;
+          topicStats[topic].count += 1;
+        }
+      });
+
+      // Convert to array sorted by practiced count
+      return Object.entries(topicStats)
+        .map(([topic, stats]) => ({
+          topic: topic as TopicCategory,
+          score: Math.round(stats.totalScore / stats.count),
+          practiced: stats.count,
+        }))
+        .sort((a, b) => b.practiced - a.practiced) as TopicProgress[];
+    },
+    enabled: !!user?.id && !!profile?.organization_id,
+  });
+
+  const isLoading = sessionsLoading || topicLoading;
+
   const completedSessions = sessions?.filter((s) => s.status === "completed") || [];
   const totalSessions = completedSessions.length;
   const averageScore = totalSessions > 0
@@ -80,14 +146,24 @@ export function ProgressPage() {
     return `${minutes}m`;
   };
 
-  // Mock topic progress data
-  const topicProgress = [
-    { topic: "guidance", score: 85, practiced: 12 },
-    { topic: "margins", score: 72, practiced: 8 },
-    { topic: "growth", score: 68, practiced: 6 },
-    { topic: "capital_allocation", score: 55, practiced: 4 },
-    { topic: "esg", score: 45, practiced: 2 },
-  ];
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">My Progress</h1>
+          <p className="text-muted-foreground">
+            Track your preparation and improvement
+          </p>
+        </div>
+        <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-24" />
+          ))}
+        </div>
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -110,7 +186,9 @@ export function ProgressPage() {
           <CardContent>
             <div className="flex items-center gap-2">
               <span className="text-3xl font-bold">{averageScore}%</span>
-              <TrendingUp className="h-4 w-4 text-green-500" />
+              {averageScore > 0 && (
+                <TrendingUp className="h-4 w-4 text-green-500" />
+              )}
             </div>
           </CardContent>
         </Card>
@@ -136,7 +214,7 @@ export function ProgressPage() {
           </CardHeader>
           <CardContent>
             <span className="text-3xl font-bold">
-              {formatDuration(totalPracticeTime)}
+              {totalPracticeTime > 0 ? formatDuration(totalPracticeTime) : "0m"}
             </span>
           </CardContent>
         </Card>
@@ -171,22 +249,29 @@ export function ProgressPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {topicProgress.map((topic) => (
-            <div key={topic.topic} className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">
-                  {TOPIC_LABELS[topic.topic as keyof typeof TOPIC_LABELS]}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-muted-foreground">
-                    {topic.practiced} questions
+          {topicProgress && topicProgress.length > 0 ? (
+            topicProgress.map((topic) => (
+              <div key={topic.topic} className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">
+                    {TOPIC_LABELS[topic.topic]}
                   </span>
-                  <span className="text-sm font-medium">{topic.score}%</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">
+                      {topic.practiced} question{topic.practiced !== 1 ? "s" : ""}
+                    </span>
+                    <span className="text-sm font-medium">{topic.score}%</span>
+                  </div>
                 </div>
+                <Progress value={topic.score} className="h-2" />
               </div>
-              <Progress value={topic.score} className="h-2" />
+            ))
+          ) : (
+            <div className="text-center py-8 text-muted-foreground">
+              <Target className="mx-auto h-12 w-12 mb-4 opacity-50" />
+              <p>Complete practice sessions to see topic mastery</p>
             </div>
-          ))}
+          )}
         </CardContent>
       </Card>
 
@@ -205,13 +290,7 @@ export function ProgressPage() {
           </div>
         </CardHeader>
         <CardContent>
-          {isLoading ? (
-            <div className="space-y-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-16 rounded-lg bg-muted animate-pulse" />
-              ))}
-            </div>
-          ) : !completedSessions.length ? (
+          {!completedSessions.length ? (
             <EmptyState
               icon={Play}
               title="No sessions yet"
