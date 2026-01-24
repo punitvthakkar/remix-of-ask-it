@@ -82,9 +82,9 @@ export function MaterialsPage() {
   const filteredEvents = events?.filter(
     (event) =>
       event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.materials.some((m) =>
+      (event.materials?.some((m) =>
         m.name.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+      ) ?? false)
   );
 
   const downloadMaterial = async (material: EventMaterial) => {
