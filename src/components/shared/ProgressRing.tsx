@@ -2,7 +2,8 @@ import { cn } from '@/lib/utils';
 
 interface ProgressRingProps {
   value: number;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | number;
+  strokeWidth?: number;
   className?: string;
   showLabel?: boolean;
   label?: string;
@@ -18,12 +19,19 @@ const sizeConfig = {
 export function ProgressRing({
   value,
   size = 'md',
+  strokeWidth: customStrokeWidth,
   className,
   showLabel = true,
   label,
 }: ProgressRingProps) {
-  const config = sizeConfig[size];
-  const radius = (config.size - config.strokeWidth) / 2;
+  // Handle numeric size or preset size
+  const isNumericSize = typeof size === 'number';
+  const config = isNumericSize 
+    ? { size, strokeWidth: customStrokeWidth || 4, fontSize: 'text-xs' }
+    : sizeConfig[size];
+  
+  const actualStrokeWidth = customStrokeWidth || config.strokeWidth;
+  const radius = (config.size - actualStrokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
   const offset = circumference - (value / 100) * circumference;
 
@@ -47,7 +55,7 @@ export function ProgressRing({
           r={radius}
           fill="none"
           stroke="currentColor"
-          strokeWidth={config.strokeWidth}
+          strokeWidth={actualStrokeWidth}
           className="text-muted"
         />
         {/* Progress circle */}
@@ -57,7 +65,7 @@ export function ProgressRing({
           r={radius}
           fill="none"
           stroke="currentColor"
-          strokeWidth={config.strokeWidth}
+          strokeWidth={actualStrokeWidth}
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           strokeLinecap="round"

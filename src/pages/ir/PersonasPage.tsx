@@ -8,7 +8,8 @@ import { PersonaCard } from "@/components/shared/PersonaCard";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { Persona, PersonaTraits } from "@/types/database";
+import { parsePersonaTraits } from "@/lib/personaUtils";
+import type { Persona } from "@/types/database";
 
 export function PersonasPage() {
   const { profile } = useAuth();
@@ -27,7 +28,7 @@ export function PersonasPage() {
       if (error) throw error;
       return data.map((p) => ({
         ...p,
-        traits: p.traits as PersonaTraits,
+        traits: parsePersonaTraits(p.traits),
       })) as Persona[];
     },
     enabled: !!profile?.organization_id,

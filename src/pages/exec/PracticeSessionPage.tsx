@@ -1,14 +1,12 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Mic,
   MicOff,
   Send,
   ArrowLeft,
   Loader2,
-  MessageSquare,
-  RotateCcw,
   CheckCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,13 +14,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -34,7 +25,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { Persona, PersonaTraits, Question } from "@/types/database";
+import { parsePersonaTraits } from "@/lib/personaUtils";
+import type { Persona, Question } from "@/types/database";
 
 interface Message {
   role: "assistant" | "user";
@@ -76,7 +68,7 @@ export function PracticeSessionPage() {
       if (error) throw error;
       return {
         ...data,
-        traits: data.traits as PersonaTraits,
+        traits: parsePersonaTraits(data.traits),
       } as Persona;
     },
     enabled: !!personaId,
@@ -212,10 +204,8 @@ export function PracticeSessionPage() {
   const toggleRecording = () => {
     if (isRecording) {
       setIsRecording(false);
-      // Stop recording logic would go here
     } else {
       setIsRecording(true);
-      // Start recording with Web Speech API
       if ("webkitSpeechRecognition" in window || "SpeechRecognition" in window) {
         const SpeechRecognition =
           (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;

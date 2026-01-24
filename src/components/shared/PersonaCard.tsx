@@ -8,9 +8,10 @@ interface PersonaCardProps {
   persona: Persona;
   onClick?: () => void;
   selected?: boolean;
+  compact?: boolean;
 }
 
-export function PersonaCard({ persona, onClick, selected }: PersonaCardProps) {
+export function PersonaCard({ persona, onClick, selected, compact }: PersonaCardProps) {
   const getTraitLevel = (value: number) => {
     if (value <= 3) return 'Low';
     if (value <= 6) return 'Medium';
@@ -31,6 +32,43 @@ export function PersonaCard({ persona, onClick, selected }: PersonaCardProps) {
       .toUpperCase()
       .slice(0, 2);
   };
+
+  if (compact) {
+    return (
+      <Card
+        className={cn(
+          'cursor-pointer transition-all hover:shadow-md',
+          selected && 'border-primary ring-2 ring-primary ring-offset-2',
+          onClick && 'hover:border-primary'
+        )}
+        onClick={onClick}
+      >
+        <CardContent className="p-4">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-10 w-10">
+              <AvatarImage src={persona.avatar_url || undefined} />
+              <AvatarFallback className="bg-primary text-primary-foreground text-sm">
+                {getInitials(persona.name)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="font-medium truncate text-sm">{persona.name}</h3>
+                {persona.is_preset && (
+                  <Badge variant="outline" className="text-xs">
+                    Preset
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground truncate">
+                {persona.traits.style}
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card
