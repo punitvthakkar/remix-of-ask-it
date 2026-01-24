@@ -234,7 +234,7 @@ export function TranscriptAnalyzer({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 max-h-[60vh] pr-4">
+        <ScrollArea className="flex-1 max-h-[50vh] pr-4">
           {extractedProfiles.length === 0 ? (
             <div className="space-y-4">
               {/* Dropzone */}
@@ -288,7 +288,7 @@ export function TranscriptAnalyzer({
                   value={transcriptText}
                   onChange={(e) => setTranscriptText(e.target.value)}
                   placeholder="Paste the Q&A section of the earnings call transcript here..."
-                  className="w-full h-48 p-3 border rounded-lg bg-background resize-none focus:outline-none focus:ring-2 focus:ring-primary"
+                  className="w-full h-32 p-3 border rounded-lg bg-background resize-none focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
 
@@ -299,28 +299,6 @@ export function TranscriptAnalyzer({
                   Ratings are based on objective behavioral criteria for consistency.
                 </AlertDescription>
               </Alert>
-
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={() => onOpenChange(false)}>
-                  Cancel
-                </Button>
-                <Button 
-                  onClick={handleAnalyze}
-                  disabled={!transcriptText.trim() || analyzeMutation.isPending || isExtractingPdf}
-                >
-                  {analyzeMutation.isPending ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Analyzing...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="mr-2 h-4 w-4" />
-                      Analyze Transcript
-                    </>
-                  )}
-                </Button>
-              </div>
             </div>
           ) : (
             <div className="space-y-4">
@@ -356,11 +334,28 @@ export function TranscriptAnalyzer({
           )}
         </ScrollArea>
 
-        {extractedProfiles.length > 0 && (
-          <DialogFooter className="border-t pt-4 mt-4">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+        <DialogFooter className="border-t pt-4 mt-4">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          {extractedProfiles.length === 0 ? (
+            <Button 
+              onClick={handleAnalyze}
+              disabled={!transcriptText.trim() || analyzeMutation.isPending || isExtractingPdf}
+            >
+              {analyzeMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Analyzing...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="mr-2 h-4 w-4" />
+                  Analyze Transcript
+                </>
+              )}
             </Button>
+          ) : (
             <Button 
               onClick={handleSaveSelected}
               disabled={selectedProfiles.size === 0 || isSavingAll}
@@ -377,8 +372,8 @@ export function TranscriptAnalyzer({
                 </>
               )}
             </Button>
-          </DialogFooter>
-        )}
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
