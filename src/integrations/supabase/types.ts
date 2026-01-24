@@ -91,7 +91,7 @@ export type Database = {
           {
             foreignKeyName: "document_content_material_id_fkey"
             columns: ["material_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "event_materials"
             referencedColumns: ["id"]
           },

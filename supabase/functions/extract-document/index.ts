@@ -123,7 +123,7 @@ serve(async (req) => {
         .from("document_content")
         .select("*")
         .eq("material_id", materialId)
-        .single();
+        .maybeSingle();
 
       // Only use cache if it has valid content (not an extraction failure)
       if (existingContent && 
@@ -286,6 +286,8 @@ serve(async (req) => {
         extracted_text: extractedText.slice(0, 500000), // Limit stored raw text
         summary,
         token_count: tokenCount,
+      }, {
+        onConflict: 'material_id'
       });
 
     if (upsertError) {
