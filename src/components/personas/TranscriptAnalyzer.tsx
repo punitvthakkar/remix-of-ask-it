@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { AnalystProfileCard } from "./AnalystProfileCard";
+import { extractTextFromPdf } from "@/lib/pdfUtils";
 import type { ExtractedAnalystProfile } from "@/types/analyst";
 
 interface TranscriptAnalyzerProps {
@@ -35,6 +36,7 @@ export function TranscriptAnalyzer({
   const queryClient = useQueryClient();
   const [transcriptText, setTranscriptText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
+  const [isExtractingPdf, setIsExtractingPdf] = useState(false);
   const [extractedProfiles, setExtractedProfiles] = useState<ExtractedAnalystProfile[]>([]);
 
   const analyzeMutation = useMutation({
@@ -109,16 +111,17 @@ export function TranscriptAnalyzer({
     setFileName(file.name);
 
     if (file.type === "application/pdf") {
-      // For PDF, we need to extract text - using a simple approach
-      // In production, you'd want a proper PDF parser
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        const arrayBuffer = e.target?.result as ArrayBuffer;
-        // Convert to base64 and send to backend for parsing
-        // For now, we'll ask users to paste text or use .txt files
-        toast.info("PDF detected. For best results, please paste the transcript text directly or use a .txt file.");
-      };
-      reader.readAsArrayBuffer(file);
+      setIsExtractingPdf(true);
+      try {
+        const text = await extractTextFromPdf(file);
+        setTranscriptText(text);
+        toast.success("PDF text extracted successfully");
+      } catch (error) {
+        console.error("PDF extraction error:", error);
+        toast.error("Failed to extract text from PDF. Please try pasting the text directly.");
+      } finally {
+        setIsExtractingPdf(false);
+      }
     } else {
       // Text file
       const reader = new FileReader();
@@ -168,7 +171,7 @@ export function TranscriptAnalyzer({
             }
           </DialogTitle>
           <DialogDescription>
-            Upload a concall transcript to automatically extract analyst profiles and create personas.
+            Upload a concall transcript (PDF or TXT) to automatically extract analyst profiles and create personas.
           </DialogDescription>
         </DialogHeader>
 
@@ -182,19 +185,28 @@ export function TranscriptAnalyzer({
                   isDragActive 
                     ? "border-primary bg-primary/5" 
                     : "border-muted-foreground/25 hover:border-primary/50"
-                }`}
+                } ${isExtractingPdf ? "pointer-events-none opacity-50" : ""}`}
               >
                 <input {...getInputProps()} />
-                <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
-                {isDragActive ? (
-                  <p className="text-primary">Drop the transcript here...</p>
+                {isExtractingPdf ? (
+                  <>
+                    <Loader2 className="h-10 w-10 mx-auto text-primary animate-spin mb-3" />
+                    <p className="text-primary font-medium">Extracting text from PDF...</p>
+                  </>
                 ) : (
-                  <div>
-                    <p className="font-medium">Drop transcript file here, or click to select</p>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Supports .txt files (PDF text extraction coming soon)
-                    </p>
-                  </div>
+                  <>
+                    <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
+                    {isDragActive ? (
+                      <p className="text-primary">Drop the transcript here...</p>
+                    ) : (
+                      <div>
+                        <p className="font-medium">Drop transcript file here, or click to select</p>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          Supports PDF and TXT files
+                        </p>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -202,6 +214,11 @@ export function TranscriptAnalyzer({
                 <div className="flex items-center gap-2 p-3 bg-muted rounded-lg">
                   <FileText className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">{fileName}</span>
+                  {transcriptText && (
+                    <span className="text-xs text-muted-foreground ml-auto">
+                      {transcriptText.length.toLocaleString()} characters
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -219,7 +236,8 @@ export function TranscriptAnalyzer({
               <Alert>
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>
-                  For best results, include the full Q&A portion of the earnings call with analyst names visible.
+                  For best results, include the full Q&A portion of the earnings call with analyst names visible. 
+                  Ratings are based on objective behavioral criteria for consistency.
                 </AlertDescription>
               </Alert>
 
@@ -229,7 +247,7 @@ export function TranscriptAnalyzer({
                 </Button>
                 <Button 
                   onClick={handleAnalyze}
-                  disabled={!transcriptText.trim() || analyzeMutation.isPending}
+                  disabled={!transcriptText.trim() || analyzeMutation.isPending || isExtractingPdf}
                 >
                   {analyzeMutation.isPending ? (
                     <>

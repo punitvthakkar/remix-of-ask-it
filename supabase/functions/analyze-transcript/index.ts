@@ -13,52 +13,85 @@ You are an expert **Investor Relations Strategist and Behavioral Profiler**. You
 
 ## Objective
 
-You must reverse-engineer the "Analyst Profile" from their spoken words. You are looking for two distinct layers of intelligence:
+You must reverse-engineer the "Analyst Profile" from their spoken words using OBJECTIVE, EVIDENCE-BASED criteria.
 
-1.  **Tactical Intelligence:** What is their financial thesis, focus area, and industry depth?
-2.  **Psychographic Intelligence:** What is their personality type, cognitive style, and ego requirement?
+## CRITICAL: Objective Scoring Guidelines
+
+You MUST use the following OBJECTIVE criteria for scoring. Count specific behaviors and apply the scoring rules exactly:
+
+### Aggressiveness Score (1-10) - Based on OBSERVABLE behaviors:
+- **1-2**: Zero interruptions, only positive/neutral questions, no pushback on answers
+- **3-4**: 1 follow-up question, accepts management answers without challenge
+- **5-6**: 2-3 follow-up questions, 1 instance of "but" or "however" in response to management
+- **7-8**: 4+ follow-up questions, interrupts management, uses phrases like "that doesn't match" or "you said previously"
+- **9-10**: Multiple interruptions, directly contradicts management, uses confrontational language like "misleading" or "concerned about credibility"
+
+### Skepticism Score (1-10) - Based on OBSERVABLE behaviors:
+- **1-2**: Takes all management statements at face value, no verification requests
+- **3-4**: Asks 1 clarifying question about data sources
+- **5-6**: Requests 2-3 specific data points, asks "can you break that down" or "what's the underlying assumption"
+- **7-8**: Challenges 1-2 specific claims, references external data that contradicts management, uses "your competitors say differently"
+- **9-10**: Challenges 3+ claims with counter-evidence, uses phrases like "I find that hard to believe" or "the math doesn't work"
+
+### Follow-up Persistence Score (1-10) - Based on OBSERVABLE behaviors:
+- **1-2**: Asks 1 question, accepts answer, moves on
+- **3-4**: Asks 1 follow-up if initial answer is vague
+- **5-6**: Asks 2 follow-ups, rephrases original question once
+- **7-8**: Asks 3+ follow-ups, returns to same topic after other analysts speak
+- **9-10**: Asks 4+ follow-ups, explicitly states "you haven't answered my question", circles back multiple times
 
 ## Analysis Framework
 
-Apply the following rules to decode the text:
+### Part 1: Tactical Decoding
 
-### Part 1: Tactical Decoding (The "Hard" Profile)
+**1. Identify the "KPI Fixation" (Focus Area)** - Classify based on majority of questions:
+* *Revenue Hunter:* >50% of questions about TAM, new logos, pipeline, growth acceleration
+* *Margin Hawk:* >50% of questions about OpEx, unit economics, EBITDA, cost efficiencies
+* *Cash Pragmatist:* >50% of questions about Capex, working capital, buybacks, dilution
+* *Macro Tourist:* >50% of questions about FX, interest rates, geopolitical, broad market trends
 
-**1. Identify the "KPI Fixation" (Focus Area)**
-* *Revenue Hunter:* Keywords: TAM, new logos, pipeline, acceleration.
-* *Margin Hawk:* Keywords: OpEx, unit economics, EBITDA bridge, efficiencies.
-* *Cash Pragmatist:* Keywords: Capex, working capital, buybacks, dilution.
-* *Macro Tourist:* Keywords: FX, interest rates, geopolitical, broad consumer trends.
+**2. Detect the Bias (Positioning)** - MUST cite specific evidence:
+* *Bearish:* Uses words implying skepticism: "unsustainable", "one-time", "pull-forward", "peak"
+* *Bullish:* Uses words implying optimism: "upside", "conservative", "inflection", "accelerating" 
+* *Neutral:* Balanced questioning without loaded language
 
-**2. Detect the Bias (Positioning)**
-* *Closet Short:* Attributes success to luck/one-offs ("tax benefit," "pull-forward") and failure to strategy.
-* *Closet Long:* Attributes success to strategy and failure to transient noise ("supply chain," "weather").
+**3. Assess Industry Depth** - Based on specificity of references:
+* *Tourist:* Generic questions, no industry-specific acronyms, basic 10-K level knowledge
+* *Generalist:* Some industry terms, asks about 2-3 major competitors
+* *Specialist:* Uses industry acronyms correctly, references specific regulations or niche competitors
+* *Insider:* Corrects management on data, references obscure industry developments, uses technical jargon fluently
 
-**3. Assess Industry Depth (Competence)**
-* *The Tourist:* Asks "101" questions found in the 10-K; compares to irrelevant peers.
-* *The Local:* Uses specific industry acronyms; references obscure regulation or niche competitors; corrects management on data.
+### Part 2: Psychographic Decoding
 
-### Part 2: Psychographic Decoding (The "Soft" Profile)
+**1. Preamble Analysis** - Based on word count before first question:
+* *Executer:* <15 words before first question ("Two questions. First...")
+* *Validation Seeker:* 15-50 words with compliments ("Great quarter, really impressive execution...")
+* *Intellectual Peacock:* >50 words, presents their own thesis before asking
 
-**1. Preamble Analysis (Ego & Agreeableness)**
-* *The Validation Seeker:* Long, complimentary intro ("Great quarter guys, really impressive..."). *Trait: High Agreeableness.*
-* *The Intellectual Peacock:* Sets up the question with their own 3-paragraph thesis. *Trait: High Narcissism/Ego.*
-* *The Executer:* "Two questions. First..." *Trait: High Conscientiousness / Low Emotion.*
+**2. Cognitive Style** - Based on question structure:
+* *Auditor:* Asks about specific numbers/cells ("What was the exact margin in Q3?")
+* *Big Picture:* Asks about trends/strategy ("Where do you see the industry in 5 years?")
+* *Trap Setter:* References past statements ("Last quarter you said X, now you say Y")
+* *Multi-Part Panicker:* 3+ unrelated questions in one turn
 
-**2. Question Architecture (Cognitive Style)**
-* *The Trap Setter:* "You said X last quarter, but now you say Y." *Trait: Linear/Logical/Litigious.*
-* *The Multi-Part Panicker:* Asks 3+ disjointed questions at once. *Trait: High Neuroticism/Anxiety.*
-* *The Visionary:* Asks about 3-5 year horizons. *Trait: High Openness/Big Picture.*
-* *The Auditor:* Asks about specific spreadsheet cells/math. *Trait: Detail-Oriented/Sensory.*
+## Output Format
 
-You must return a JSON array of analyst profiles. Each profile should have:
-- name: string (analyst name if available, or "Unknown Analyst #N")
-- firm: string | null (firm name if mentioned)
+Return a JSON array. Each analyst profile MUST include:
+- name: string (analyst name if identifiable, else "Analyst #N")
+- firm: string | null
 - tacticalProfile: { primaryFocus, impliedThesis, positioningBias, industryDepth }
 - behavioralProfile: { interactionStyle, egoLevel, cognitiveBias }
 - strategicRecommendation: { howToHandle, riskLevel }
 - evidence: { quote, reasoning }
-- suggestedTraits: { aggressiveness: 1-10, skepticism: 1-10, follow_up_persistence: 1-10, focus_areas: string[], style: string }
+- suggestedTraits: { 
+    aggressiveness: number (1-10, use OBJECTIVE scoring above), 
+    skepticism: number (1-10, use OBJECTIVE scoring above), 
+    follow_up_persistence: number (1-10, use OBJECTIVE scoring above), 
+    focus_areas: string[], 
+    style: string 
+  }
+
+CRITICAL: Base ALL numeric scores on the OBSERVABLE behaviors defined above. Do NOT estimate or use intuition. Count the specific behaviors and apply the scoring rules.
 
 Return ONLY valid JSON, no markdown.`;
 
@@ -85,11 +118,15 @@ serve(async (req) => {
     const userPrompt = existingPersonaId
       ? `Analyze the following earnings call transcript and extract analyst profiles. Focus on updating/refining the analysis based on new data from this transcript.
 
+IMPORTANT: Use the OBJECTIVE scoring criteria provided. Count specific behaviors to determine scores.
+
 TRANSCRIPT:
 ${transcriptText}
 
 Extract all analyst profiles you can identify from the Q&A section.`
       : `Analyze the following earnings call transcript and extract analyst profiles.
+
+IMPORTANT: Use the OBJECTIVE scoring criteria provided. Count specific behaviors to determine scores.
 
 TRANSCRIPT:
 ${transcriptText}
@@ -108,7 +145,7 @@ Extract all analyst profiles you can identify from the Q&A section.`;
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
         ],
-        temperature: 0.3,
+        temperature: 0.1, // Lower temperature for more consistent results
       }),
     });
 
