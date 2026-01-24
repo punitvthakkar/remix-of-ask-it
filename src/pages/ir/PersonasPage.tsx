@@ -17,6 +17,7 @@ export function PersonasPage() {
   const { profile } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [analyzerOpen, setAnalyzerOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("preset");
   const [selectedPersonaForUpdate, setSelectedPersonaForUpdate] = useState<{
     id: string;
     name: string;
@@ -84,7 +85,7 @@ export function PersonasPage() {
         </Button>
       </div>
 
-      <Tabs defaultValue="preset" className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="preset">
             Preset ({presetPersonas.length})
@@ -158,6 +159,7 @@ export function PersonasPage() {
         onOpenChange={setAnalyzerOpen}
         existingPersonaId={selectedPersonaForUpdate?.id}
         existingPersonaName={selectedPersonaForUpdate?.name}
+        onComplete={() => setActiveTab("custom")}
       />
 
       <PersonaDetailDialog
