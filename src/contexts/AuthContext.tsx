@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { AppRole, Profile } from '@/types/database';
@@ -25,9 +25,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isProfileLoading, setIsProfileLoading] = useState(false);
-  
-  // Use ref to track initialization and prevent double-fetching
-  const isInitializedRef = useRef(false);
 
   const ensureProfile = async (authUser: User) => {
     const baseProfile = {
@@ -104,10 +101,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    // Prevent double-initialization
-    if (isInitializedRef.current) return;
-    isInitializedRef.current = true;
-
     let isMounted = true;
 
     const initAuth = async () => {
