@@ -108,9 +108,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isInitializedRef.current) return;
     isInitializedRef.current = true;
 
+    let isMounted = true;
+
     const initAuth = async () => {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
+        
+        if (!isMounted) return;
         
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
@@ -121,25 +125,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         console.error('Error initializing auth:', error);
       } finally {
-        setIsAuthLoading(false);
+        if (isMounted) {
+          setIsAuthLoading(false);
+        }
       }
     };
 
-    // Set up auth state listener for subsequent changes (sign-in, sign-out, token refresh)
+    // Set up auth state listener ONLY for subsequent changes after init
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, currentSession) => {
+        if (!isMounted) return;
+        
+        // Skip INITIAL_SESSION as it's handled by initAuth
+        if (event === 'INITIAL_SESSION') return;
+        
         // Update session and user state immediately
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
 
         if (currentSession?.user) {
-          // For SIGNED_IN events (fresh login), we MUST await profile/roles
-          // before allowing any redirect logic to execute
+          // For SIGNED_IN events (fresh login), await to ensure loading state is accurate
           if (event === 'SIGNED_IN') {
-            setIsProfileLoading(true);
             await fetchProfileAndRoles(currentSession.user);
-          } else {
-            // For token refreshes, fetch in background
+          } else if (event === 'TOKEN_REFRESHED') {
+            // Background refresh, don't block
             fetchProfileAndRoles(currentSession.user);
           }
         } else {
@@ -154,6 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth();
 
     return () => {
+      isMounted = false;
       subscription.unsubscribe();
     };
   }, []);
