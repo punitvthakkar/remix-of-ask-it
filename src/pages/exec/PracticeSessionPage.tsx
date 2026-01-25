@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -11,6 +11,7 @@ import {
   FileText,
   Volume2,
   VolumeX,
+  Headphones,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,10 +28,10 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useTTS } from "@/hooks/use-tts";
+import { useVoiceMode } from "@/hooks/use-voice-mode";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
-import { inferGenderFromName } from "@/lib/genderUtils";
 import type { Persona, Question } from "@/types/database";
 
 interface Message {
@@ -55,11 +56,16 @@ export function PracticeSessionPage() {
   
   // TTS hook with autoplay state
   const [autoPlayVoice, setAutoPlayVoice] = useState(true);
+  const [voiceOnlyMode, setVoiceOnlyMode] = useState(false);
   const { speak, stop, isPlaying, isLoading: isTTSLoading } = useTTS({
     onError: (error) => {
       console.warn("TTS error:", error);
     },
   });
+  
+  // Track if we're waiting for AI response in voice mode
+  const [isProcessingVoice, setIsProcessingVoice] = useState(false);
+  const voiceModeEnabledRef = useRef(false);
 
   const personaId = searchParams.get("persona");
   const eventId = searchParams.get("event");
@@ -72,7 +78,37 @@ export function PracticeSessionPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [questionCount, setQuestionCount] = useState(0);
   const [showEndDialog, setShowEndDialog] = useState(false);
+  const [detectedGender, setDetectedGender] = useState<"male" | "female">("female");
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Voice mode hook - declared early so it can be used by other functions
+  const { 
+    isListening: isVoiceListening, 
+    transcript: voiceTranscript,
+    isWaitingForSilence,
+    startListening: startVoiceListening,
+    stopListening: stopVoiceListening,
+  } = useVoiceMode({
+    silenceTimeout: 3000,
+    onSilenceTimeout: useCallback((transcript: string) => {
+      if (!transcript.trim() || isLoading) return;
+      console.log("Voice mode: Silence detected, submitting:", transcript);
+      setIsProcessingVoice(true);
+      setInput(transcript);
+    }, [isLoading]),
+    onError: (error) => {
+      toast({
+        title: "Voice input error",
+        description: error,
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Keep ref in sync with state
+  useEffect(() => {
+    voiceModeEnabledRef.current = voiceOnlyMode;
+  }, [voiceOnlyMode]);
 
   // Fetch persona with sample_questions
   const { data: persona } = useQuery({
@@ -86,18 +122,39 @@ export function PracticeSessionPage() {
         .single();
 
       if (error) throw error;
-      // Infer gender from persona name instead of using database field
-      const inferredGender = inferGenderFromName(data.name);
       
       return {
         ...data,
         traits: parsePersonaTraits(data.traits),
         sample_questions: data.sample_questions || [],
-        gender: inferredGender,
+        gender: (data.gender as "male" | "female") || "female",
       } as PersonaWithSampleQuestions;
     },
     enabled: !!personaId,
   });
+
+  // Detect gender using GPT when persona is loaded
+  useEffect(() => {
+    const detectGender = async () => {
+      if (!persona?.name) return;
+      
+      try {
+        const response = await supabase.functions.invoke("detect-gender", {
+          body: { name: persona.name },
+        });
+        
+        if (response.data?.gender) {
+          console.log(`GPT detected gender for ${persona.name}: ${response.data.gender}`);
+          setDetectedGender(response.data.gender);
+        }
+      } catch (error) {
+        console.warn("Failed to detect gender, using fallback:", error);
+        setDetectedGender("female");
+      }
+    };
+    
+    detectGender();
+  }, [persona?.name]);
 
   const { data: questions } = useQuery({
     queryKey: ["practice-questions", profile?.organization_id],
@@ -204,8 +261,18 @@ export function PracticeSessionPage() {
         setQuestionCount(1);
         
         // Autoplay TTS for the initial question
-        if (autoPlayVoice) {
-          speak(initialQuestion, persona.gender || "female");
+        if (autoPlayVoice || voiceOnlyMode) {
+          speak(initialQuestion, detectedGender);
+        }
+        
+        // In voice-only mode, start listening after TTS finishes
+        if (voiceOnlyMode) {
+          // Wait for TTS to finish before starting to listen
+          setTimeout(() => {
+            if (!isPlaying) {
+              startVoiceListening();
+            }
+          }, 2000);
         }
       }
     } catch (error: any) {
@@ -263,6 +330,92 @@ export function PracticeSessionPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // Auto-submit when input is set in voice-only mode (from silence timeout)
+  useEffect(() => {
+    if (voiceOnlyMode && isProcessingVoice && input.trim() && !isLoading) {
+      // Small delay to ensure state is settled
+      const timer = setTimeout(() => {
+        sendMessageFromVoice(input.trim());
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [input, isProcessingVoice, voiceOnlyMode, isLoading]);
+
+  // Send message from voice mode (separate from regular sendMessage to avoid circular deps)
+  const sendMessageFromVoice = async (userMessage: string) => {
+    if (!userMessage.trim() || isLoading) return;
+
+    setInput("");
+    setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+    setIsLoading(true);
+
+    try {
+      const response = await supabase.functions.invoke("practice-session", {
+        body: {
+          sessionId,
+          personaId,
+          eventId,
+          userResponse: userMessage,
+          questionText: messages[messages.length - 1]?.content,
+          personaName: persona?.name,
+          personaDescription: persona?.description,
+          personaTraits: persona?.traits,
+          sampleQuestions: persona?.sample_questions,
+          documentContext,
+        },
+      });
+
+      if (response.error) throw new Error(response.error.message);
+
+      const { feedback, nextQuestion, isComplete } = response.data;
+
+      // Add feedback message
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content: feedback.assessment,
+          feedback: {
+            score: feedback.score,
+            assessment: feedback.assessment,
+          },
+        },
+      ]);
+
+      // Add next question or end session
+      if (isComplete || questionCount >= 5) {
+        setShowEndDialog(true);
+      } else if (nextQuestion) {
+        setTimeout(() => {
+          setMessages((prev) => [
+            ...prev,
+            { role: "assistant", content: nextQuestion },
+          ]);
+          setQuestionCount((c) => c + 1);
+          
+          // Autoplay TTS for the next question
+          speak(nextQuestion, detectedGender);
+          
+          // In voice-only mode, start listening after TTS
+          if (voiceModeEnabledRef.current) {
+            setTimeout(() => {
+              startVoiceListening();
+            }, 2000);
+          }
+        }, 1500);
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+      setIsProcessingVoice(false);
+    }
+  };
+
   const sendMessage = async () => {
     if (!input.trim() || isLoading) return;
 
@@ -317,8 +470,15 @@ export function PracticeSessionPage() {
           setQuestionCount((c) => c + 1);
           
           // Autoplay TTS for the next question
-          if (autoPlayVoice && persona) {
-            speak(nextQuestion, persona.gender || "female");
+          if ((autoPlayVoice || voiceOnlyMode) && persona) {
+            speak(nextQuestion, detectedGender);
+          }
+          
+          // In voice-only mode, start listening after TTS finishes
+          if (voiceOnlyMode) {
+            setTimeout(() => {
+              startVoiceListening();
+            }, 2000);
           }
         }, 1500);
       }
@@ -480,6 +640,33 @@ export function PracticeSessionPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
+          {/* Voice Only Mode Toggle */}
+          <Button
+            variant={voiceOnlyMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => {
+              const newMode = !voiceOnlyMode;
+              setVoiceOnlyMode(newMode);
+              if (newMode) {
+                // Enable autoplay when voice-only is enabled
+                setAutoPlayVoice(true);
+                // Start listening if there are already messages
+                if (messages.length > 0 && !isLoading) {
+                  startVoiceListening();
+                }
+              } else {
+                // Stop listening when disabled
+                stopVoiceListening();
+              }
+            }}
+            className="gap-1"
+            title={voiceOnlyMode ? "Voice-only mode enabled" : "Enable voice-only mode"}
+          >
+            <Headphones className="h-4 w-4" />
+            <span className="hidden sm:inline">Voice Only</span>
+          </Button>
+          
+          {/* TTS Toggle */}
           <Button
             variant={autoPlayVoice ? "default" : "outline"}
             size="icon"
@@ -561,35 +748,90 @@ export function PracticeSessionPage() {
 
       {/* Input */}
       <div className="p-4 border-t">
+        {/* Voice-only mode indicator */}
+        {voiceOnlyMode && (
+          <div className={`mb-3 p-3 rounded-lg text-center ${
+            isVoiceListening 
+              ? isWaitingForSilence 
+                ? "bg-amber-500/10 border border-amber-500/30" 
+                : "bg-destructive/10 border border-destructive/30"
+              : isProcessingVoice || isLoading
+                ? "bg-primary/10 border border-primary/30"
+                : "bg-muted"
+          }`}>
+            {isVoiceListening ? (
+              <div className="flex items-center justify-center gap-2">
+                <div className="h-3 w-3 bg-destructive rounded-full animate-pulse" />
+                <span className="text-sm font-medium">
+                  {isWaitingForSilence 
+                    ? "Waiting for you to finish speaking..." 
+                    : "Listening... Speak your response"}
+                </span>
+              </div>
+            ) : isProcessingVoice || isLoading ? (
+              <div className="flex items-center justify-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span className="text-sm font-medium">Processing your response...</span>
+              </div>
+            ) : isTTSLoading || isPlaying ? (
+              <div className="flex items-center justify-center gap-2">
+                <Volume2 className="h-4 w-4 animate-pulse" />
+                <span className="text-sm font-medium">Analyst is speaking...</span>
+              </div>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                Voice-only mode active - waiting for question...
+              </span>
+            )}
+            {voiceTranscript && isVoiceListening && (
+              <p className="mt-2 text-sm text-muted-foreground italic">
+                "{voiceTranscript}"
+              </p>
+            )}
+          </div>
+        )}
+        
         <div className="flex gap-2">
           <Button
-            variant={isRecording ? "destructive" : "outline"}
+            variant={isRecording || isVoiceListening ? "destructive" : "outline"}
             size="icon"
-            onClick={toggleRecording}
+            onClick={() => {
+              if (voiceOnlyMode) {
+                if (isVoiceListening) {
+                  stopVoiceListening();
+                } else {
+                  startVoiceListening();
+                }
+              } else {
+                toggleRecording();
+              }
+            }}
+            disabled={isLoading || isProcessingVoice}
           >
-            {isRecording ? (
+            {isRecording || isVoiceListening ? (
               <MicOff className="h-4 w-4" />
             ) : (
               <Mic className="h-4 w-4" />
             )}
           </Button>
           <Textarea
-            placeholder="Type your response or use voice input..."
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
+            placeholder={voiceOnlyMode ? "Voice-only mode active - speak your response..." : "Type your response or use voice input..."}
+            value={voiceOnlyMode && isVoiceListening ? voiceTranscript : input}
+            onChange={(e) => !voiceOnlyMode && setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !voiceOnlyMode) {
                 e.preventDefault();
                 sendMessage();
               }
             }}
             className="min-h-[60px] resize-none"
+            disabled={voiceOnlyMode}
           />
-          <Button onClick={sendMessage} disabled={!input.trim() || isLoading}>
+          <Button onClick={sendMessage} disabled={!input.trim() || isLoading || voiceOnlyMode}>
             <Send className="h-4 w-4" />
           </Button>
         </div>
-        {isRecording && (
+        {isRecording && !voiceOnlyMode && (
           <p className="text-sm text-destructive mt-2 text-center">
             🔴 Recording... Speak your response
           </p>
