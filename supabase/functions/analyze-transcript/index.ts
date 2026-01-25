@@ -48,7 +48,8 @@ You MUST use the following OBJECTIVE criteria for scoring. Count specific behavi
 * *Revenue Hunter:* >50% of questions about TAM, new logos, pipeline, growth acceleration
 * *Margin Hawk:* >50% of questions about OpEx, unit economics, EBITDA, cost efficiencies
 * *Cash Pragmatist:* >50% of questions about Capex, working capital, buybacks, dilution
-* *Macro Tourist:* >50% of questions about FX, interest rates, geopolitical, broad market trends
+* *Macro Viewer:* >50% of questions about FX, interest rates, geopolitical, broad market trends
+* When decoding the specific focus areas, instead of saying they focused on something exact, try to identify their thematic meaning. for example if an analyst focuses on one instance of regulatory delays in one market, that means that they care about timelines for cash deployment and return and that they care about individual parts of the portfolio. this kind of high level understanding of their focus areas will feed into the definition of their focus areas as you analyze it.
 
 **2. Detect the Bias (Positioning)** - MUST cite specific evidence:
 * *Bearish:* Uses words implying skepticism: "unsustainable", "one-time", "pull-forward", "peak"
@@ -73,6 +74,8 @@ You MUST use the following OBJECTIVE criteria for scoring. Count specific behavi
 * *Big Picture:* Asks about trends/strategy ("Where do you see the industry in 5 years?")
 * *Trap Setter:* References past statements ("Last quarter you said X, now you say Y")
 * *Multi-Part Panicker:* 3+ unrelated questions in one turn
+
+
 
 ## Output Format
 
@@ -107,10 +110,10 @@ serve(async (req) => {
     const { transcriptText, existingPersonaId } = await req.json();
 
     if (!transcriptText || typeof transcriptText !== "string") {
-      return new Response(
-        JSON.stringify({ error: "Transcript text is required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return new Response(JSON.stringify({ error: "Transcript text is required" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -134,7 +137,7 @@ IMPORTANT: Use the OBJECTIVE scoring criteria provided. Count specific behaviors
 TRANSCRIPT:
 ${transcriptText}
 
-Extract all analyst profiles you can identify from the Q&A section.`;
+Extract all analyst profiles you can identify that exist in the document from the Q&A section.`;
 
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
@@ -154,16 +157,16 @@ Extract all analyst profiles you can identify from the Q&A section.`;
 
     if (!response.ok) {
       if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limit exceeded. Please try again later." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return new Response(JSON.stringify({ error: "Rate limit exceeded. Please try again later." }), {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
       if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "AI credits exhausted. Please add funds." }),
-          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return new Response(JSON.stringify({ error: "AI credits exhausted. Please add funds." }), {
+          status: 402,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
       const errorText = await response.text();
       console.error("AI gateway error:", response.status, errorText);
@@ -181,22 +184,24 @@ Extract all analyst profiles you can identify from the Q&A section.`;
     let profiles;
     try {
       // Remove any markdown code blocks if present
-      const cleanedContent = content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+      const cleanedContent = content
+        .replace(/```json\n?/g, "")
+        .replace(/```\n?/g, "")
+        .trim();
       profiles = JSON.parse(cleanedContent);
     } catch (parseError) {
       console.error("Failed to parse AI response:", content);
       throw new Error("Failed to parse analyst profiles from AI response");
     }
 
-    return new Response(
-      JSON.stringify({ profiles, existingPersonaId }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return new Response(JSON.stringify({ profiles, existingPersonaId }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   } catch (error) {
     console.error("analyze-transcript error:", error);
-    return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   }
 });
