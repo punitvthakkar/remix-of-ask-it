@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { AppRole, Profile } from '@/types/database';
@@ -25,6 +25,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isProfileLoading, setIsProfileLoading] = useState(false);
+  
+  // Use ref to track initialization and prevent double-fetching
+  const isInitializedRef = useRef(false);
 
   const ensureProfile = async (authUser: User) => {
     const baseProfile = {
@@ -101,13 +104,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    let isMounted = true;
+    // Prevent double-initialization
+    if (isInitializedRef.current) return;
+    isInitializedRef.current = true;
 
     const initAuth = async () => {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
-        
-        if (!isMounted) return;
         
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
@@ -118,32 +121,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         console.error('Error initializing auth:', error);
       } finally {
-        if (isMounted) {
-          setIsAuthLoading(false);
-        }
+        setIsAuthLoading(false);
       }
     };
 
-    // Set up auth state listener ONLY for subsequent changes after init
+    // Set up auth state listener for subsequent changes (sign-in, sign-out, token refresh)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, currentSession) => {
-        if (!isMounted) return;
-        
-        // Skip INITIAL_SESSION as it's handled by initAuth
-        if (event === 'INITIAL_SESSION') return;
-        
         // Update session and user state immediately
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
 
         if (currentSession?.user) {
-          // For SIGNED_IN events (fresh login), await to ensure loading state is accurate
-          if (event === 'SIGNED_IN') {
-            await fetchProfileAndRoles(currentSession.user);
-          } else if (event === 'TOKEN_REFRESHED') {
-            // Background refresh, don't block
+          // Fetch profile/roles for sign-in events or token refreshes
+          // Use setTimeout to avoid Supabase deadlock issues
+          setTimeout(() => {
             fetchProfileAndRoles(currentSession.user);
-          }
+          }, 0);
         } else {
           // Clear profile and roles on sign-out
           setProfile(null);
@@ -156,7 +150,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth();
 
     return () => {
-      isMounted = false;
       subscription.unsubscribe();
     };
   }, []);

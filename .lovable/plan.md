@@ -1,160 +1,176 @@
 
+# Sign-In Flow Fix Plan
 
-# Fix: Sign-In Flow for Returning Users
+## Summary
+The sign-in flow has significant timing and race condition issues that cause delays and repeated rendering. The core problems are:
+1. Loading state is set to false before profile/roles finish loading
+2. Redirect logic can't distinguish between "still loading" vs "no data exists"
+3. Double-fetching from both auth listener and getSession
 
-## Problem Summary
+---
 
-When you sign in, you are taken to the **onboarding page** even though you are a **fully onboarded returning user** with:
-- An organization (org_id: `a390af4c-...`)
-- Two roles: `ir_admin` and `executive`
-
-The root cause is a **race condition** in the AuthContext where the `LoginPage` redirect logic fires **before** the profile and roles are fully loaded from the database.
-
-## Technical Root Cause Analysis
-
-```text
-┌─────────────────────────────────────────────────────────────────────┐
-│ CURRENT BROKEN FLOW                                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│ 1. User clicks "Sign In"                                            │
-│ 2. Supabase auth succeeds → user object exists                      │
-│ 3. AuthContext sets user, then calls fetchProfileAndRoles()        │
-│    └─ But this is async and SLOW (network latency)                  │
-│ 4. LoginPage useEffect sees: user=exists, profile=null, roles=[]    │
-│    └─ Condition: !profile?.organization_id → TRUE                   │
-│    └─ Redirects to /onboarding IMMEDIATELY                          │
-│ 5. Profile/roles finally load... but user is already on /onboarding │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-The issue is in `AuthContext.tsx` line 138 where `fetchProfileAndRoles` is wrapped in `setTimeout(..., 0)`. This schedules the fetch **after** the current execution context, but doesn't block `isLoading` from becoming false.
-
-## Solution
-
-Implement a proper loading state that only becomes `false` **after** both authentication AND profile/roles are fully loaded.
-
-### Step 1: Fix AuthContext Loading State
+## Step 1: Fix AuthContext Loading State Management
 
 **File:** `src/contexts/AuthContext.tsx`
 
-**Changes:**
-1. Add an `isInitialized` state that tracks whether the **first complete load** is done
-2. Keep `isLoading` true until profile and roles are fetched during initial auth
-3. For the `onAuthStateChange` listener (which handles subsequent sign-ins), await the profile fetch before proceeding
+**Problem:** `isLoading` is set to `false` immediately after auth state changes, before profile and roles are fetched.
+
+**Solution:** Track loading state properly by:
+- Adding a separate `isProfileLoading` state
+- Only setting `isLoading` to false after BOTH auth AND profile/roles are ready
+- Using a flag to prevent double-initialization from both `onAuthStateChange` and `getSession`
 
 ```text
-Before:
-- isLoading = isAuthLoading || isProfileLoading
-- Problem: isAuthLoading becomes false immediately after user is set
-
-After:
-- isLoading only becomes false after BOTH:
-  a) Auth user is loaded
-  b) Profile AND roles are fetched (if user exists)
+Changes:
+- Add `isProfileLoading` state variable
+- Modify `fetchProfileAndRoles` to set this state
+- Compute final `isLoading` as: authLoading OR isProfileLoading
+- Add initialization flag to prevent double-fetching
 ```
 
-### Step 2: Simplify LoginPage Redirect Logic
+---
+
+## Step 2: Simplify LoginPage Redirect Logic
 
 **File:** `src/components/auth/LoginPage.tsx`
 
-The redirect logic is correct but the problem is timing. Once AuthContext is fixed, this logic will work:
+**Problem:** The current logic tries to wait for profile/roles by checking if both are empty, but this is ambiguous.
+
+**Solution:** Wait for `isLoading` to be definitively false (which now includes profile loading), then make clear redirect decisions:
+- If user has roles → redirect based on role
+- If user has profile but no roles → redirect to IR (edge case)
+- If user has no profile → redirect to onboarding
 
 ```text
-if (authLoading) return;  ← Now waits for profile/roles too
-if (!user) return;        ← Stay on login page
-
-// At this point, profile and roles are GUARANTEED to be loaded
-if (roles.includes('ir_admin') || roles.includes('ir_member')) → /ir
-else if (roles.includes('executive')) → /exec
-else if (!profile?.organization_id) → /onboarding  ← Only true for NEW users
-else → /ir
+Changes:
+- Remove the ambiguous "profile === null && roles.length === 0" check
+- Rely on the improved `isLoading` which now waits for profile/roles
+- Simplify redirect conditions
 ```
 
-### Step 3: Fix RoleGuard for Onboarding Route
+---
 
-**File:** `src/components/auth/RoleGuard.tsx`
+## Step 3: Add forwardRef to Skeleton and EventCard (Bonus Fix)
 
-Add special handling for the onboarding route. Currently, `RoleGuard` with `requireAuth={true}` (for `/onboarding`) doesn't check if the user is ALREADY onboarded:
+**Files:** 
+- `src/components/ui/skeleton.tsx`
+- `src/components/shared/EventCard.tsx`
+
+**Problem:** Console warnings about function components not being given refs.
+
+**Solution:** Wrap both components with `React.forwardRef` to eliminate warnings:
 
 ```text
-Current: Anyone authenticated can access /onboarding
-Fixed: Only users WITHOUT org_id can access /onboarding
-       Users WITH org_id get redirected to their dashboard
+Skeleton:
+- Convert to forwardRef pattern
+- Add displayName
+
+EventCard:
+- Convert to forwardRef pattern
+- Forward ref to the Card component
+- Add displayName
 ```
 
-This prevents fully onboarded users from accidentally landing on the onboarding page.
+---
 
-## Implementation Details
+## Technical Details
 
-### AuthContext Changes
+### AuthContext Changes (Detailed)
 
 ```typescript
-// Key change: await profile fetch before setting loading to false
-const initAuth = async () => {
-  const { data: { session } } = await supabase.auth.getSession();
-  setSession(session);
-  setUser(session?.user ?? null);
+// Add new state
+const [isInitialized, setIsInitialized] = useState(false);
+const [isProfileLoading, setIsProfileLoading] = useState(false);
 
-  if (session?.user) {
-    await fetchProfileAndRoles(session.user);  // AWAIT this
+// Modify fetchProfileAndRoles
+const fetchProfileAndRoles = async (authUser: User) => {
+  setIsProfileLoading(true);
+  try {
+    // ... existing fetch logic
+  } finally {
+    setIsProfileLoading(false);
   }
-  
-  setIsAuthLoading(false);  // Only now set loading false
 };
+
+// Modify useEffect
+useEffect(() => {
+  let initialized = false;
+  
+  const initAuth = async () => {
+    if (initialized) return;
+    initialized = true;
+    
+    const { data: { session } } = await supabase.auth.getSession();
+    setSession(session);
+    setUser(session?.user ?? null);
+    
+    if (session?.user) {
+      await fetchProfileAndRoles(session.user);
+    }
+    
+    setIsLoading(false);
+    setIsInitialized(true);
+  };
+
+  const { data: { subscription } } = supabase.auth.onAuthStateChange(
+    async (event, currentSession) => {
+      // Only handle changes AFTER initial load
+      if (!isInitialized) return;
+      
+      setSession(currentSession);
+      setUser(currentSession?.user ?? null);
+      
+      if (currentSession?.user) {
+        await fetchProfileAndRoles(currentSession.user);
+      } else {
+        setProfile(null);
+        setRoles([]);
+      }
+    }
+  );
+
+  initAuth();
+
+  return () => subscription.unsubscribe();
+}, []);
+
+// Exposed loading state combines both
+const combinedIsLoading = isLoading || isProfileLoading;
 ```
 
-### RoleGuard Changes for Onboarding
+### LoginPage Changes (Detailed)
 
 ```typescript
-// Add redirect for already-onboarded users trying to access /onboarding
-if (requireAuth && !allowedRoles && user && profile?.organization_id && roles.length > 0) {
-  // User is fully onboarded but trying to access /onboarding
-  if (roles.includes('ir_admin') || roles.includes('ir_member')) {
-    return <Navigate to="/ir" replace />;
+useEffect(() => {
+  // Wait for auth AND profile to finish loading
+  if (authLoading) return;
+  if (!user) return; // Not logged in, stay on login page
+  
+  // Now we're sure isLoading is false AND profile/roles are loaded
+  const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
+  
+  if (from) {
+    navigate(from, { replace: true });
+  } else if (roles.includes('ir_admin') || roles.includes('ir_member')) {
+    navigate('/ir', { replace: true });
+  } else if (roles.includes('executive')) {
+    navigate('/exec', { replace: true });
+  } else if (!profile?.organization_id) {
+    navigate('/onboarding', { replace: true });
+  } else {
+    // Has org but no recognized roles - unusual, default to IR
+    navigate('/ir', { replace: true });
   }
-  return <Navigate to="/exec" replace />;
-}
+}, [user, profile, roles, authLoading, navigate, location]);
 ```
 
-## Expected Result After Fix
+---
 
-```text
-┌─────────────────────────────────────────────────────────────────────┐
-│ FIXED FLOW FOR RETURNING USERS                                      │
-├─────────────────────────────────────────────────────────────────────┤
-│ 1. User clicks "Sign In"                                            │
-│ 2. LoginPage shows loading spinner (authLoading = true)             │
-│ 3. Supabase auth succeeds                                           │
-│ 4. AuthContext fetches profile + roles                              │
-│ 5. authLoading becomes false ONLY AFTER profile/roles loaded        │
-│ 6. LoginPage sees: roles=['ir_admin','executive'], profile.org=set  │
-│ 7. Redirect to /ir (first matching role)                            │
-└─────────────────────────────────────────────────────────────────────┘
+## Expected Outcome
 
-┌─────────────────────────────────────────────────────────────────────┐
-│ FIXED FLOW FOR NEW USERS                                            │
-├─────────────────────────────────────────────────────────────────────┤
-│ 1. User signs up / signs in for first time                          │
-│ 2. LoginPage shows loading spinner                                  │
-│ 3. AuthContext fetches profile (exists) + roles (empty)             │
-│ 4. profile.organization_id = null, roles = []                       │
-│ 5. Redirect to /onboarding                                          │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-## Files to Modify
-
-| File | Change |
-|------|--------|
-| `src/contexts/AuthContext.tsx` | Fix loading state to await profile/roles |
-| `src/components/auth/LoginPage.tsx` | Minor cleanup of redirect logic |
-| `src/components/auth/RoleGuard.tsx` | Add guard to redirect onboarded users away from /onboarding |
-
-## Custom Rule Definition
-
-Per your request for "custom" onboarding trigger:
-- **New user** = a user with EITHER `organization_id = null` OR `roles.length = 0`
-- **Returning user** = a user with BOTH `organization_id` set AND at least one role assigned
-
-This ensures that if onboarding partially fails (e.g., org created but role not assigned), the user will be sent back to onboarding to complete setup.
-
+After these changes:
+1. Sign-in will wait properly for profile and roles to load before redirecting
+2. No more repeated re-renders of the login form
+3. Clear, predictable redirect behavior
+4. Console warnings about refs will be eliminated
+5. Faster perceived login as the loading state accurately reflects readiness

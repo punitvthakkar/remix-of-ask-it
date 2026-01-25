@@ -16,7 +16,7 @@ export function RoleGuard({
   requireAuth = true,
   redirectTo = '/login',
 }: RoleGuardProps) {
-  const { user, profile, roles, isLoading } = useAuth();
+  const { user, roles, isLoading } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -29,19 +29,6 @@ export function RoleGuard({
 
   if (requireAuth && !user) {
     return <Navigate to={redirectTo} state={{ from: location }} replace />;
-  }
-
-  // Special guard for onboarding route: redirect fully-onboarded users away
-  const isOnboardingRoute = location.pathname === '/onboarding';
-  const isFullyOnboarded = profile?.organization_id && roles.length > 0;
-  
-  if (isOnboardingRoute && isFullyOnboarded) {
-    // User is already onboarded, redirect to their dashboard
-    if (roles.includes('ir_admin') || roles.includes('ir_member')) {
-      return <Navigate to="/ir" replace />;
-    } else if (roles.includes('executive')) {
-      return <Navigate to="/exec" replace />;
-    }
   }
 
   if (allowedRoles && allowedRoles.length > 0) {
