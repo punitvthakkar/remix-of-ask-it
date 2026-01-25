@@ -9,6 +9,8 @@ import {
   Loader2,
   CheckCircle,
   FileText,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useTTS } from "@/hooks/use-tts";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
@@ -40,6 +43,7 @@ interface Message {
 
 interface PersonaWithSampleQuestions extends Persona {
   sample_questions?: string[];
+  gender?: "male" | "female";
 }
 
 export function PracticeSessionPage() {
@@ -47,6 +51,14 @@ export function PracticeSessionPage() {
   const [searchParams] = useSearchParams();
   const { user, profile } = useAuth();
   const { toast } = useToast();
+  
+  // TTS hook with autoplay state
+  const [autoPlayVoice, setAutoPlayVoice] = useState(true);
+  const { speak, stop, isPlaying, isLoading: isTTSLoading } = useTTS({
+    onError: (error) => {
+      console.warn("TTS error:", error);
+    },
+  });
 
   const personaId = searchParams.get("persona");
   const eventId = searchParams.get("event");
@@ -77,6 +89,7 @@ export function PracticeSessionPage() {
         ...data,
         traits: parsePersonaTraits(data.traits),
         sample_questions: data.sample_questions || [],
+        gender: (data.gender as "male" | "female") || "female",
       } as PersonaWithSampleQuestions;
     },
     enabled: !!personaId,
@@ -185,6 +198,11 @@ export function PracticeSessionPage() {
       if (initialQuestion) {
         setMessages([{ role: "assistant", content: initialQuestion }]);
         setQuestionCount(1);
+        
+        // Autoplay TTS for the initial question
+        if (autoPlayVoice) {
+          speak(initialQuestion, persona.gender || "female");
+        }
       }
     } catch (error: any) {
       toast({
@@ -293,6 +311,11 @@ export function PracticeSessionPage() {
             { role: "assistant", content: nextQuestion },
           ]);
           setQuestionCount((c) => c + 1);
+          
+          // Autoplay TTS for the next question
+          if (autoPlayVoice && persona) {
+            speak(nextQuestion, persona.gender || "female");
+          }
         }, 1500);
       }
     } catch (error: any) {
@@ -452,7 +475,24 @@ export function PracticeSessionPage() {
             </Badge>
           )}
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2">
+          <Button
+            variant={autoPlayVoice ? "default" : "outline"}
+            size="icon"
+            onClick={() => {
+              if (isPlaying) stop();
+              setAutoPlayVoice(!autoPlayVoice);
+            }}
+            title={autoPlayVoice ? "Voice enabled" : "Voice disabled"}
+          >
+            {isTTSLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : autoPlayVoice ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4" />
+            )}
+          </Button>
           <div className="text-right">
             <p className="text-sm font-medium">
               Question {questionCount} of {maxQuestions}
