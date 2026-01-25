@@ -300,6 +300,7 @@ serve(async (req) => {
 STYLE RULES (ALWAYS FOLLOW):
 - Never use em dashes (—)
 - Never use "not only X but Y" phrasing or similar transformative contrast structures
+- Never ever repeat a question, either verbatim or in spirit, that you had asked in a previous call. Find new elements to question.
 
 You are in a practice Q&A session with a corporate executive. Your job is to:
 1. Assess their response honestly - did they actually answer your question?
