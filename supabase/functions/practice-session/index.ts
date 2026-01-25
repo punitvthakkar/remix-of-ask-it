@@ -6,12 +6,64 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-interface PersonaTraits {
+// Types for cognitive profile (new model)
+interface CognitiveProfile {
+  primary_mental_model: string;
+  metric_hierarchy?: Array<{
+    metric: string;
+    why_they_care: string;
+    trigger_threshold: string;
+  }>;
+  reasoning_style?: string;
+  uncertainty_handling?: string;
+}
+
+interface QuestionDNA {
+  structural_pattern?: {
+    avg_word_count?: number;
+    setup_style?: string;
+    question_density?: string;
+    closing_style?: string;
+  };
+  signature_phrases?: string[];
+  topic_transitions?: string;
+}
+
+interface InteractionPatterns {
+  management_stance?: string;
+  satisfaction_signals?: string;
+  escalation_triggers?: string;
+  follow_up_probability?: string;
+}
+
+interface GenerationGuidance {
+  voice_description?: string;
+  do_patterns?: string[];
+  dont_patterns?: string[];
+}
+
+interface SampleQuestion {
+  verbatim: string;
+  context?: string;
+  underlying_concern?: string;
+  pattern_it_demonstrates?: string;
+}
+
+// Legacy traits interface
+interface LegacyPersonaTraits {
   aggressiveness: number;
   skepticism: number;
   follow_up_persistence: number;
   focus_areas: string[];
   style: string;
+}
+
+// Combined traits interface
+interface PersonaTraits extends Partial<LegacyPersonaTraits> {
+  cognitive_profile?: CognitiveProfile;
+  question_dna?: QuestionDNA;
+  interaction_patterns?: InteractionPatterns;
+  generation_guidance?: GenerationGuidance;
 }
 
 interface RequestBody {
@@ -23,17 +75,106 @@ interface RequestBody {
   personaTraits?: PersonaTraits;
   personaName?: string;
   personaDescription?: string;
-  sampleQuestions?: string[];
+  sampleQuestions?: string[] | SampleQuestion[];
   documentContext?: string;
   action?: string;
 }
 
-// Build a rich character description for the persona
-function buildPersonaCharacter(
+// Build character from cognitive profile (new format)
+function buildFromCognitiveProfile(
+  name: string | undefined,
+  description: string | undefined,
+  traits: PersonaTraits,
+  sampleQuestions: string[] | SampleQuestion[] | undefined,
+): string {
+  const cp = traits.cognitive_profile!;
+  const qd = traits.question_dna;
+  const ip = traits.interaction_patterns;
+  const gg = traits.generation_guidance;
+
+  let prompt = `You are ${name || "an investor analyst"}.
+
+MENTAL MODEL:
+${cp.primary_mental_model}`;
+
+  if (cp.metric_hierarchy && cp.metric_hierarchy.length > 0) {
+    prompt += `\n\nWHAT TRIGGERS YOUR QUESTIONS:
+${cp.metric_hierarchy.map(m => `- ${m.metric}: You care because ${m.why_they_care}. You speak up when ${m.trigger_threshold}`).join('\n')}`;
+  }
+
+  if (cp.reasoning_style || cp.uncertainty_handling) {
+    prompt += `\n\nREASONING APPROACH:`;
+    if (cp.reasoning_style) {
+      prompt += `\nYou think in a ${cp.reasoning_style.replace(/_/g, ' ')} manner.`;
+    }
+    if (cp.uncertainty_handling) {
+      prompt += ` ${cp.uncertainty_handling}`;
+    }
+  }
+
+  if (ip) {
+    prompt += `\n\nINTERACTION STYLE:`;
+    if (ip.management_stance) {
+      prompt += `\nYour stance with management: ${ip.management_stance.replace(/_/g, ' ')}`;
+    }
+    if (ip.satisfaction_signals) {
+      prompt += `\nWhat satisfies you: ${ip.satisfaction_signals}`;
+    }
+    if (ip.escalation_triggers) {
+      prompt += `\nWhat makes you push harder: ${ip.escalation_triggers}`;
+    }
+    if (ip.follow_up_probability) {
+      prompt += `\nFollow-up tendency: ${ip.follow_up_probability}`;
+    }
+  }
+
+  if (qd) {
+    prompt += `\n\nQUESTION STRUCTURE:`;
+    if (qd.structural_pattern?.setup_style) {
+      prompt += `\n- Setup style: ${qd.structural_pattern.setup_style.replace(/_/g, ' ')}`;
+    }
+    if (qd.structural_pattern?.question_density) {
+      prompt += `\n- Density: ${qd.structural_pattern.question_density.replace(/_/g, ' ')}`;
+    }
+    if (qd.signature_phrases && qd.signature_phrases.length > 0) {
+      prompt += `\n- Your signature phrases: "${qd.signature_phrases.join('", "')}"`;
+    }
+  }
+
+  if (gg) {
+    prompt += `\n\nVOICE GUIDELINES:`;
+    if (gg.voice_description) {
+      prompt += `\n${gg.voice_description}`;
+    }
+    if (gg.do_patterns && gg.do_patterns.length > 0) {
+      prompt += `\n\nALWAYS DO: ${gg.do_patterns.join(', ')}`;
+    }
+    if (gg.dont_patterns && gg.dont_patterns.length > 0) {
+      prompt += `\nNEVER DO: ${gg.dont_patterns.join(', ')}`;
+    }
+  }
+
+  // Add verbatim sample questions for voice matching
+  if (sampleQuestions && sampleQuestions.length > 0) {
+    const questions = typeof sampleQuestions[0] === 'string'
+      ? sampleQuestions as string[]
+      : (sampleQuestions as SampleQuestion[]).map(sq => sq.verbatim);
+
+    prompt += `\n\nYOUR ACTUAL VOICE - These are questions you have asked:
+${questions.map((q, i) => `${i + 1}. "${q}"`).join('\n')}
+
+Match this phrasing, rhythm, and specificity.`;
+  }
+
+  return prompt;
+}
+
+// Build character from legacy traits (old format)
+function buildFromLegacyTraits(
   name: string | undefined,
   description: string | undefined,
   traits: PersonaTraits | undefined,
-  sampleQuestions: string[] | undefined,
+  sampleQuestions: string[] | SampleQuestion[] | undefined,
 ): string {
   const aggressiveness = traits?.aggressiveness || 5;
   const skepticism = traits?.skepticism || 5;
@@ -81,7 +222,10 @@ function buildPersonaCharacter(
   // Build voice from sample questions
   let voiceNarrative = "";
   if (sampleQuestions && sampleQuestions.length > 0) {
-    voiceNarrative = `\n\nYOUR ACTUAL VOICE - These are questions you have asked in real earnings calls. This is how YOU talk:\n${sampleQuestions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}\n\nYour new questions MUST sound like they came from the same person who asked those questions. Match the phrasing, the rhythm, the level of specificity.`;
+    const questions = typeof sampleQuestions[0] === 'string'
+      ? sampleQuestions as string[]
+      : (sampleQuestions as SampleQuestion[]).map(sq => sq.verbatim);
+    voiceNarrative = `\n\nYOUR ACTUAL VOICE - These are questions you have asked in real earnings calls. This is how YOU talk:\n${questions.map((q, i) => `${i + 1}. "${q}"`).join("\n")}\n\nYour new questions MUST sound like they came from the same person who asked those questions. Match the phrasing, the rhythm, the level of specificity.`;
   }
 
   return `You are ${name || "an investor analyst"}.
@@ -94,12 +238,28 @@ ${personality}
 Your communication style is ${style}.${focusNarrative}${voiceNarrative}`;
 }
 
+// Main function to build persona character - detects format and routes appropriately
+function buildPersonaCharacter(
+  name: string | undefined,
+  description: string | undefined,
+  traits: PersonaTraits | undefined,
+  sampleQuestions: string[] | SampleQuestion[] | undefined,
+): string {
+  // Check if we have a cognitive profile (new format)
+  if (traits?.cognitive_profile) {
+    return buildFromCognitiveProfile(name, description, traits, sampleQuestions);
+  }
+
+  // Fall back to legacy trait-based building
+  return buildFromLegacyTraits(name, description, traits, sampleQuestions);
+}
+
 async function generateInitialQuestion(
   apiKey: string,
   personaName: string | undefined,
   personaDescription: string | undefined,
   traits: PersonaTraits | undefined,
-  sampleQuestions: string[] | undefined,
+  sampleQuestions: string[] | SampleQuestion[] | undefined,
   documentContext: string | undefined,
 ): Promise<{ question: string; prompt: string; reasoning?: string }> {
   const characterDescription = buildPersonaCharacter(personaName, personaDescription, traits, sampleQuestions);
