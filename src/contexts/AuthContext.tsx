@@ -133,11 +133,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(currentSession?.user ?? null);
 
         if (currentSession?.user) {
-          // Fetch profile/roles for sign-in events or token refreshes
-          // Use setTimeout to avoid Supabase deadlock issues
-          setTimeout(() => {
+          // For SIGNED_IN events (fresh login), we MUST await profile/roles
+          // before allowing any redirect logic to execute
+          if (event === 'SIGNED_IN') {
+            setIsProfileLoading(true);
+            await fetchProfileAndRoles(currentSession.user);
+          } else {
+            // For token refreshes, fetch in background
             fetchProfileAndRoles(currentSession.user);
-          }, 0);
+          }
         } else {
           // Clear profile and roles on sign-out
           setProfile(null);
