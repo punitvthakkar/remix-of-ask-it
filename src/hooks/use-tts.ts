@@ -2,6 +2,7 @@ import { useState, useRef, useCallback } from "react";
 
 interface UseTTSOptions {
   onError?: (error: string) => void;
+  onComplete?: () => void;
 }
 
 export function useTTS(options?: UseTTSOptions) {
@@ -85,6 +86,8 @@ export function useTTS(options?: UseTTSOptions) {
       audio.onended = () => {
         setIsPlaying(false);
         audioRef.current = null;
+        // Call onComplete when audio finishes playing
+        options?.onComplete?.();
       };
       
       audio.onerror = () => {

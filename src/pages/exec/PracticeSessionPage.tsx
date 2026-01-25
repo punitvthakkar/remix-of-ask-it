@@ -57,15 +57,14 @@ export function PracticeSessionPage() {
   // TTS hook with autoplay state
   const [autoPlayVoice, setAutoPlayVoice] = useState(true);
   const [voiceOnlyMode, setVoiceOnlyMode] = useState(false);
-  const { speak, stop, isPlaying, isLoading: isTTSLoading } = useTTS({
-    onError: (error) => {
-      console.warn("TTS error:", error);
-    },
-  });
+  
+  // Ref to track voice mode - needed for TTS callback
+  const voiceModeEnabledRef = useRef(false);
+  // Ref to hold startVoiceListening function for use in TTS callback
+  const startVoiceListeningRef = useRef<(() => void) | null>(null);
   
   // Track if we're waiting for AI response in voice mode
   const [isProcessingVoice, setIsProcessingVoice] = useState(false);
-  const voiceModeEnabledRef = useRef(false);
 
   const personaId = searchParams.get("persona");
   const eventId = searchParams.get("event");
@@ -81,7 +80,7 @@ export function PracticeSessionPage() {
   const [detectedGender, setDetectedGender] = useState<"male" | "female">("female");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Voice mode hook - declared early so it can be used by other functions
+  // Voice mode hook
   const { 
     isListening: isVoiceListening, 
     transcript: voiceTranscript,
@@ -105,10 +104,33 @@ export function PracticeSessionPage() {
     },
   });
 
-  // Keep ref in sync with state
+  // Keep refs in sync
   useEffect(() => {
     voiceModeEnabledRef.current = voiceOnlyMode;
   }, [voiceOnlyMode]);
+  
+  useEffect(() => {
+    startVoiceListeningRef.current = startVoiceListening;
+  }, [startVoiceListening]);
+
+  // Callback when TTS finishes - start listening in voice mode
+  const handleTTSComplete = useCallback(() => {
+    console.log("TTS complete, voiceModeEnabled:", voiceModeEnabledRef.current);
+    if (voiceModeEnabledRef.current && startVoiceListeningRef.current) {
+      console.log("Starting voice listening after TTS completed");
+      // Small delay to ensure audio is fully stopped before starting mic
+      setTimeout(() => {
+        startVoiceListeningRef.current?.();
+      }, 300);
+    }
+  }, []);
+  
+  const { speak, stop, isPlaying, isLoading: isTTSLoading } = useTTS({
+    onError: (error) => {
+      console.warn("TTS error:", error);
+    },
+    onComplete: handleTTSComplete,
+  });
 
   // Fetch persona with sample_questions
   const { data: persona } = useQuery({
@@ -260,19 +282,9 @@ export function PracticeSessionPage() {
         setMessages([{ role: "assistant", content: initialQuestion }]);
         setQuestionCount(1);
         
-        // Autoplay TTS for the initial question
+        // Autoplay TTS for the initial question - voice listening starts on TTS complete
         if (autoPlayVoice || voiceOnlyMode) {
           speak(initialQuestion, detectedGender);
-        }
-        
-        // In voice-only mode, start listening after TTS finishes
-        if (voiceOnlyMode) {
-          // Wait for TTS to finish before starting to listen
-          setTimeout(() => {
-            if (!isPlaying) {
-              startVoiceListening();
-            }
-          }, 2000);
         }
       }
     } catch (error: any) {
@@ -393,15 +405,8 @@ export function PracticeSessionPage() {
           ]);
           setQuestionCount((c) => c + 1);
           
-          // Autoplay TTS for the next question
+          // Autoplay TTS for the next question - voice listening starts on TTS complete
           speak(nextQuestion, detectedGender);
-          
-          // In voice-only mode, start listening after TTS
-          if (voiceModeEnabledRef.current) {
-            setTimeout(() => {
-              startVoiceListening();
-            }, 2000);
-          }
         }, 1500);
       }
     } catch (error: any) {
@@ -469,16 +474,9 @@ export function PracticeSessionPage() {
           ]);
           setQuestionCount((c) => c + 1);
           
-          // Autoplay TTS for the next question
+          // Autoplay TTS for the next question - voice listening starts on TTS complete
           if ((autoPlayVoice || voiceOnlyMode) && persona) {
             speak(nextQuestion, detectedGender);
-          }
-          
-          // In voice-only mode, start listening after TTS finishes
-          if (voiceOnlyMode) {
-            setTimeout(() => {
-              startVoiceListening();
-            }, 2000);
           }
         }, 1500);
       }
