@@ -19,8 +19,41 @@ interface AnalystProfileCardProps {
 }
 
 export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpdate }: AnalystProfileCardProps) {
+  // Safely access nested properties with fallbacks
+  const tacticalProfile = profile?.tacticalProfile ?? {
+    primaryFocus: 'Unknown',
+    impliedThesis: '',
+    positioningBias: 'Neutral',
+    industryDepth: 'Unknown',
+  };
+  
+  const behavioralProfile = profile?.behavioralProfile ?? {
+    interactionStyle: 'Unknown',
+    egoLevel: 'Unknown',
+    cognitiveBias: 'Unknown',
+  };
+  
+  const strategicRecommendation = profile?.strategicRecommendation ?? {
+    howToHandle: 'No recommendation available',
+    riskLevel: 'Medium',
+  };
+  
+  const evidence = profile?.evidence ?? {
+    quote: '',
+    reasoning: '',
+  };
+  
+  const suggestedTraits = profile?.suggestedTraits ?? {
+    aggressiveness: 5,
+    skepticism: 5,
+    follow_up_persistence: 5,
+    focus_areas: [],
+    style: 'Unknown',
+  };
+
   const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
+    const riskLower = risk?.toLowerCase() ?? 'medium';
+    switch (riskLower) {
       case "low": return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
       case "medium": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
       case "high": return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
@@ -29,10 +62,22 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
   };
 
   const getBiasColor = (bias: string) => {
-    if (bias.toLowerCase().includes("bull")) return "text-green-600 dark:text-green-400";
-    if (bias.toLowerCase().includes("bear")) return "text-red-600 dark:text-red-400";
+    const biasLower = bias?.toLowerCase() ?? '';
+    if (biasLower.includes("bull")) return "text-green-600 dark:text-green-400";
+    if (biasLower.includes("bear")) return "text-red-600 dark:text-red-400";
     return "text-muted-foreground";
   };
+
+  // Early return if profile is completely invalid
+  if (!profile || !profile.name) {
+    return (
+      <Card className="overflow-hidden border-destructive/50 bg-destructive/5">
+        <CardContent className="p-4">
+          <p className="text-sm text-destructive">Invalid profile data received from AI</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card 
@@ -59,8 +104,8 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
               )}
             </div>
           </div>
-          <Badge className={getRiskColor(profile.strategicRecommendation.riskLevel)}>
-            {profile.strategicRecommendation.riskLevel} Risk
+          <Badge className={getRiskColor(strategicRecommendation.riskLevel)}>
+            {strategicRecommendation.riskLevel} Risk
           </Badge>
         </div>
       </CardHeader>
@@ -75,22 +120,24 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
           <div className="grid grid-cols-2 gap-2 text-sm">
             <div>
               <span className="text-muted-foreground">Focus:</span>{" "}
-              <span className="font-medium">{profile.tacticalProfile.primaryFocus}</span>
+              <span className="font-medium">{tacticalProfile.primaryFocus}</span>
             </div>
             <div>
               <span className="text-muted-foreground">Bias:</span>{" "}
-              <span className={`font-medium ${getBiasColor(profile.tacticalProfile.positioningBias)}`}>
-                {profile.tacticalProfile.positioningBias}
+              <span className={`font-medium ${getBiasColor(tacticalProfile.positioningBias)}`}>
+                {tacticalProfile.positioningBias}
               </span>
             </div>
             <div className="col-span-2">
               <span className="text-muted-foreground">Depth:</span>{" "}
-              <span className="font-medium">{profile.tacticalProfile.industryDepth}</span>
+              <span className="font-medium">{tacticalProfile.industryDepth}</span>
             </div>
           </div>
-          <p className="text-sm text-muted-foreground italic">
-            "{profile.tacticalProfile.impliedThesis}"
-          </p>
+          {tacticalProfile.impliedThesis && (
+            <p className="text-sm text-muted-foreground italic">
+              "{tacticalProfile.impliedThesis}"
+            </p>
+          )}
         </div>
 
         <Separator />
@@ -102,9 +149,9 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
             Behavioral Profile
           </div>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="outline">{profile.behavioralProfile.interactionStyle}</Badge>
-            <Badge variant="outline">Ego: {profile.behavioralProfile.egoLevel}</Badge>
-            <Badge variant="outline">{profile.behavioralProfile.cognitiveBias}</Badge>
+            <Badge variant="outline">{behavioralProfile.interactionStyle}</Badge>
+            <Badge variant="outline">Ego: {behavioralProfile.egoLevel}</Badge>
+            <Badge variant="outline">{behavioralProfile.cognitiveBias}</Badge>
           </div>
         </div>
 
@@ -116,30 +163,34 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
             <MessageSquare className="h-4 w-4 text-primary" />
             How to Handle
           </div>
-          <p className="text-sm">{profile.strategicRecommendation.howToHandle}</p>
+          <p className="text-sm">{strategicRecommendation.howToHandle}</p>
         </div>
 
         {/* Evidence */}
-        <div className="space-y-2 bg-muted/50 p-3 rounded-lg">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <Quote className="h-4 w-4 text-muted-foreground" />
-            Evidence
+        {evidence.quote && (
+          <div className="space-y-2 bg-muted/50 p-3 rounded-lg">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Quote className="h-4 w-4 text-muted-foreground" />
+              Evidence
+            </div>
+            <blockquote className="text-sm italic border-l-2 border-primary pl-3">
+              "{evidence.quote}"
+            </blockquote>
+            {evidence.reasoning && (
+              <p className="text-xs text-muted-foreground">{evidence.reasoning}</p>
+            )}
           </div>
-          <blockquote className="text-sm italic border-l-2 border-primary pl-3">
-            "{profile.evidence.quote}"
-          </blockquote>
-          <p className="text-xs text-muted-foreground">{profile.evidence.reasoning}</p>
-        </div>
+        )}
 
         {/* Suggested Traits Preview */}
         <div className="flex flex-wrap gap-2">
           <Badge variant="secondary" className="text-xs">
-            Aggression: {profile.suggestedTraits.aggressiveness}/10
+            Aggression: {suggestedTraits.aggressiveness}/10
           </Badge>
           <Badge variant="secondary" className="text-xs">
-            Skepticism: {profile.suggestedTraits.skepticism}/10
+            Skepticism: {suggestedTraits.skepticism}/10
           </Badge>
-          {profile.suggestedTraits.focus_areas.slice(0, 2).map((area) => (
+          {(suggestedTraits.focus_areas ?? []).slice(0, 2).map((area) => (
             <Badge key={area} variant="outline" className="text-xs capitalize">
               {area.replace(/_/g, " ")}
             </Badge>
