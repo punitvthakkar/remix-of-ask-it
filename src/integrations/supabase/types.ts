@@ -14,51 +14,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      coaching_notes: {
-        Row: {
-          author_id: string
-          created_at: string
-          id: string
-          note_text: string
-          response_id: string | null
-          session_id: string
-          updated_at: string
-        }
-        Insert: {
-          author_id: string
-          created_at?: string
-          id?: string
-          note_text: string
-          response_id?: string | null
-          session_id: string
-          updated_at?: string
-        }
-        Update: {
-          author_id?: string
-          created_at?: string
-          id?: string
-          note_text?: string
-          response_id?: string | null
-          session_id?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "coaching_notes_response_id_fkey"
-            columns: ["response_id"]
-            isOneToOne: false
-            referencedRelation: "session_responses"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "coaching_notes_session_id_fkey"
-            columns: ["session_id"]
-            isOneToOne: false
-            referencedRelation: "practice_sessions"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       document_content: {
         Row: {
           created_at: string
@@ -137,77 +92,6 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "event_materials_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "events"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      event_questions: {
-        Row: {
-          assigned_by: string | null
-          created_at: string
-          event_id: string
-          id: string
-          question_id: string
-        }
-        Insert: {
-          assigned_by?: string | null
-          created_at?: string
-          event_id: string
-          id?: string
-          question_id: string
-        }
-        Update: {
-          assigned_by?: string | null
-          created_at?: string
-          event_id?: string
-          id?: string
-          question_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "event_questions_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "event_questions_question_id_fkey"
-            columns: ["question_id"]
-            isOneToOne: false
-            referencedRelation: "questions"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      event_team_members: {
-        Row: {
-          created_at: string
-          event_id: string
-          id: string
-          role: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          event_id: string
-          id?: string
-          role?: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          event_id?: string
-          id?: string
-          role?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "event_team_members_event_id_fkey"
             columns: ["event_id"]
             isOneToOne: false
             referencedRelation: "events"
@@ -533,41 +417,6 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      session_bookmarks: {
-        Row: {
-          created_at: string
-          id: string
-          note: string | null
-          session_id: string
-          timestamp_seconds: number
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          note?: string | null
-          session_id: string
-          timestamp_seconds: number
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          note?: string | null
-          session_id?: string
-          timestamp_seconds?: number
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "session_bookmarks_session_id_fkey"
-            columns: ["session_id"]
-            isOneToOne: false
-            referencedRelation: "practice_sessions"
             referencedColumns: ["id"]
           },
         ]

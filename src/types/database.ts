@@ -109,14 +109,6 @@ export interface QuestionTalkingPoint {
   updated_at: string;
 }
 
-export interface EventQuestion {
-  id: string;
-  event_id: string;
-  question_id: string;
-  assigned_by?: string;
-  created_at: string;
-  question?: Question;
-}
 
 export interface PersonaTraits {
   aggressiveness: number;
@@ -182,33 +174,6 @@ export interface AIFeedback {
   missing_points: string[];
 }
 
-export interface SessionBookmark {
-  id: string;
-  session_id: string;
-  user_id: string;
-  timestamp_seconds: number;
-  note?: string;
-  created_at: string;
-}
-
-export interface CoachingNote {
-  id: string;
-  session_id: string;
-  response_id?: string;
-  author_id: string;
-  note_text: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface EventTeamMember {
-  id: string;
-  event_id: string;
-  user_id: string;
-  role: string;
-  created_at: string;
-  profile?: Profile;
-}
 
 // Topic category display configuration
 export const TOPIC_COLORS: Record<TopicCategory, string> = {

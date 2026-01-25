@@ -6,11 +6,8 @@ import {
   Calendar,
   MapPin,
   FileText,
-  HelpCircle,
-  Users,
   Play,
   Upload,
-  Plus,
   Loader2,
   Trash2,
 } from "lucide-react";
@@ -36,10 +33,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { QuestionCard } from "@/components/shared/QuestionCard";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { EVENT_TYPE_LABELS, type Event, type EventMaterial, type EventQuestion } from "@/types/database";
+import { EVENT_TYPE_LABELS, type Event, type EventMaterial } from "@/types/database";
 
 export function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -78,25 +74,6 @@ export function EventDetailPage() {
     enabled: !!id,
   });
 
-  const { data: eventQuestions } = useQuery({
-    queryKey: ["event-questions", id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("event_questions")
-        .select(`
-          *,
-          question:questions(
-            *,
-            talking_points:question_talking_points(*)
-          )
-        `)
-        .eq("event_id", id);
-      
-      if (error) throw error;
-      return data as EventQuestion[];
-    },
-    enabled: !!id,
-  });
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -228,17 +205,9 @@ export function EventDetailPage() {
             <FileText className="h-4 w-4" />
             Materials ({materials?.length || 0})
           </TabsTrigger>
-          <TabsTrigger value="questions" className="flex items-center gap-2">
-            <HelpCircle className="h-4 w-4" />
-            Q&A ({eventQuestions?.length || 0})
-          </TabsTrigger>
           <TabsTrigger value="sessions" className="flex items-center gap-2">
             <Play className="h-4 w-4" />
             Sessions
-          </TabsTrigger>
-          <TabsTrigger value="team" className="flex items-center gap-2">
-            <Users className="h-4 w-4" />
-            Team
           </TabsTrigger>
         </TabsList>
 
@@ -321,47 +290,11 @@ export function EventDetailPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="questions" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <p className="text-sm text-muted-foreground">
-              Questions assigned to this event
-            </p>
-            <Button onClick={() => navigate(`/ir/library/questions?event=${id}`)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Questions
-            </Button>
-          </div>
-
-          {eventQuestions?.length ? (
-            <div className="space-y-4">
-              {eventQuestions.map((eq) =>
-                eq.question ? (
-                  <QuestionCard key={eq.id} question={eq.question} />
-                ) : null
-              )}
-            </div>
-          ) : (
-            <EmptyState
-              icon={HelpCircle}
-              title="No questions assigned"
-              description="Add questions from your library to prepare for this event"
-            />
-          )}
-        </TabsContent>
-
         <TabsContent value="sessions" className="space-y-4">
           <EmptyState
             icon={Play}
             title="No practice sessions yet"
             description="Practice sessions for this event will appear here"
-          />
-        </TabsContent>
-
-        <TabsContent value="team" className="space-y-4">
-          <EmptyState
-            icon={Users}
-            title="No team members assigned"
-            description="Assign team members to collaborate on this event"
           />
         </TabsContent>
       </Tabs>
