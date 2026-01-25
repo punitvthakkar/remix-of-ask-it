@@ -182,6 +182,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           description: string | null
+          gender: string | null
           id: string
           is_active: boolean
           is_preset: boolean
@@ -196,6 +197,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string | null
+          gender?: string | null
           id?: string
           is_active?: boolean
           is_preset?: boolean
@@ -210,6 +212,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string | null
+          gender?: string | null
           id?: string
           is_active?: boolean
           is_preset?: boolean
