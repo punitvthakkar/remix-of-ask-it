@@ -47,7 +47,7 @@ const App = () => (
               <Route path="/login" element={<LoginPage />} />
               <Route path="/auth/callback" element={<AuthCallback />} />
               <Route path="/onboarding" element={
-                <RoleGuard requireAuth={true}>
+                <RoleGuard requireAuth={true} onboardingRoute={true}>
                   <OnboardingPage />
                 </RoleGuard>
               } />

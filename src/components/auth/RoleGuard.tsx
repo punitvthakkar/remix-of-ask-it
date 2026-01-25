@@ -8,6 +8,8 @@ interface RoleGuardProps {
   allowedRoles?: AppRole[];
   requireAuth?: boolean;
   redirectTo?: string;
+  /** If true, redirects fully-onboarded users to their dashboard */
+  onboardingRoute?: boolean;
 }
 
 export function RoleGuard({
@@ -15,8 +17,9 @@ export function RoleGuard({
   allowedRoles,
   requireAuth = true,
   redirectTo = '/login',
+  onboardingRoute = false,
 }: RoleGuardProps) {
-  const { user, roles, isLoading } = useAuth();
+  const { user, profile, roles, isLoading } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -29,6 +32,15 @@ export function RoleGuard({
 
   if (requireAuth && !user) {
     return <Navigate to={redirectTo} state={{ from: location }} replace />;
+  }
+
+  // Special handling for onboarding route: redirect fully-onboarded users to their dashboard
+  if (onboardingRoute && user && profile?.organization_id && roles.length > 0) {
+    if (roles.includes('ir_admin') || roles.includes('ir_member')) {
+      return <Navigate to="/ir" replace />;
+    } else if (roles.includes('executive')) {
+      return <Navigate to="/exec" replace />;
+    }
   }
 
   if (allowedRoles && allowedRoles.length > 0) {

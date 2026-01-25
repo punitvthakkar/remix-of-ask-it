@@ -108,9 +108,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isInitializedRef.current) return;
     isInitializedRef.current = true;
 
+    let isMounted = true;
+
     const initAuth = async () => {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
+        
+        if (!isMounted) return;
         
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
@@ -121,22 +125,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         console.error('Error initializing auth:', error);
       } finally {
-        setIsAuthLoading(false);
+        if (isMounted) {
+          setIsAuthLoading(false);
+        }
       }
     };
 
     // Set up auth state listener for subsequent changes (sign-in, sign-out, token refresh)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, currentSession) => {
+        if (!isMounted) return;
+        
         // Update session and user state immediately
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
 
         if (currentSession?.user) {
-          // Fetch profile/roles for sign-in events or token refreshes
-          // Use setTimeout to avoid Supabase deadlock issues
-          setTimeout(() => {
-            fetchProfileAndRoles(currentSession.user);
+          // Set profile loading BEFORE fetching to prevent race condition
+          setIsProfileLoading(true);
+          // Use setTimeout to avoid Supabase deadlock, but loading state is already true
+          setTimeout(async () => {
+            if (isMounted) {
+              await fetchProfileAndRoles(currentSession.user);
+            }
           }, 0);
         } else {
           // Clear profile and roles on sign-out
@@ -150,6 +161,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth();
 
     return () => {
+      isMounted = false;
       subscription.unsubscribe();
     };
   }, []);
