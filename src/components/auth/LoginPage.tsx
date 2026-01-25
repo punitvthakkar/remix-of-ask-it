@@ -30,17 +30,24 @@ export function LoginPage() {
     // User is logged in and data is loaded - determine redirect
     const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
     
-    if (from) {
+    // Check if user is fully onboarded (has org AND at least one role)
+    const isFullyOnboarded = profile?.organization_id && roles.length > 0;
+    
+    if (!isFullyOnboarded) {
+      // New user or incomplete onboarding - go to onboarding
+      navigate('/onboarding', { replace: true });
+      return;
+    }
+    
+    // Fully onboarded user - redirect to appropriate dashboard
+    if (from && from !== '/login' && from !== '/onboarding') {
       navigate(from, { replace: true });
     } else if (roles.includes('ir_admin') || roles.includes('ir_member')) {
       navigate('/ir', { replace: true });
     } else if (roles.includes('executive')) {
       navigate('/exec', { replace: true });
-    } else if (!profile?.organization_id) {
-      // New users without organization go to onboarding
-      navigate('/onboarding', { replace: true });
     } else {
-      // User has org but no recognized roles - unusual state, default to IR
+      // Fallback - should not reach here if roles exist
       navigate('/ir', { replace: true });
     }
   }, [user, profile, roles, authLoading, navigate, location]);
