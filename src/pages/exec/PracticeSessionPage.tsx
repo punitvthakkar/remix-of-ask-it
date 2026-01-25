@@ -30,6 +30,7 @@ import { useTTS } from "@/hooks/use-tts";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
+import { inferGenderFromName } from "@/lib/genderUtils";
 import type { Persona, Question } from "@/types/database";
 
 interface Message {
@@ -85,11 +86,14 @@ export function PracticeSessionPage() {
         .single();
 
       if (error) throw error;
+      // Infer gender from persona name instead of using database field
+      const inferredGender = inferGenderFromName(data.name);
+      
       return {
         ...data,
         traits: parsePersonaTraits(data.traits),
         sample_questions: data.sample_questions || [],
-        gender: (data.gender as "male" | "female") || "female",
+        gender: inferredGender,
       } as PersonaWithSampleQuestions;
     },
     enabled: !!personaId,
