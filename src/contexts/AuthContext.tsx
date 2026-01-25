@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { AppRole, Profile } from '@/types/database';
@@ -23,10 +23,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [roles, setRoles] = useState<AppRole[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isProfileLoading, setIsProfileLoading] = useState(false);
+  
+  // Use ref to track initialization and prevent double-fetching
+  const isInitializedRef = useRef(false);
 
   const ensureProfile = async (authUser: User) => {
-    // If signup didn't create a profile (common in remixes), create it on first login.
     const baseProfile = {
       user_id: authUser.id,
       email: authUser.email ?? '',
@@ -37,16 +40,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       avatar_url: (authUser.user_metadata?.avatar_url as string | undefined) ?? null,
     };
 
-    // Insert policy allows users to insert their own profile (user_id = auth.uid()).
     const { error } = await supabase.from('profiles').insert(baseProfile);
 
-    // If it already exists, ignore the conflict; we'll fetch it below.
     if (error && error.code !== '23505') {
       console.error('Error creating profile:', error);
     }
   };
 
   const fetchProfileAndRoles = async (authUser: User) => {
+    setIsProfileLoading(true);
     try {
       // Fetch profile
       const { data: profileData, error: profileError } = await supabase
@@ -90,6 +92,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       console.error('Error fetching user data:', error);
+    } finally {
+      setIsProfileLoading(false);
     }
   };
 
@@ -100,37 +104,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    // Set up auth state listener FIRST
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, currentSession) => {
+    // Prevent double-initialization
+    if (isInitializedRef.current) return;
+    isInitializedRef.current = true;
+
+    const initAuth = async () => {
+      try {
+        const { data: { session: currentSession } } = await supabase.auth.getSession();
+        
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
 
         if (currentSession?.user) {
-          // Use setTimeout to avoid potential race conditions with Supabase
+          await fetchProfileAndRoles(currentSession.user);
+        }
+      } catch (error) {
+        console.error('Error initializing auth:', error);
+      } finally {
+        setIsAuthLoading(false);
+      }
+    };
+
+    // Set up auth state listener for subsequent changes (sign-in, sign-out, token refresh)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      async (event, currentSession) => {
+        // Update session and user state immediately
+        setSession(currentSession);
+        setUser(currentSession?.user ?? null);
+
+        if (currentSession?.user) {
+          // Fetch profile/roles for sign-in events or token refreshes
+          // Use setTimeout to avoid Supabase deadlock issues
           setTimeout(() => {
             fetchProfileAndRoles(currentSession.user);
           }, 0);
         } else {
+          // Clear profile and roles on sign-out
           setProfile(null);
           setRoles([]);
         }
-
-        setIsLoading(false);
       }
     );
 
-    // THEN check for existing session
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      setSession(currentSession);
-      setUser(currentSession?.user ?? null);
-
-      if (currentSession?.user) {
-        fetchProfileAndRoles(currentSession.user);
-      }
-
-      setIsLoading(false);
-    });
+    // Initialize auth state
+    initAuth();
 
     return () => {
       subscription.unsubscribe();
@@ -148,6 +165,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isIR = roles.includes('ir_admin') || roles.includes('ir_member');
   const isExecutive = roles.includes('executive');
   const isAdmin = roles.includes('ir_admin');
+
+  // Combined loading state: auth OR profile loading
+  const isLoading = isAuthLoading || isProfileLoading;
 
   return (
     <AuthContext.Provider
