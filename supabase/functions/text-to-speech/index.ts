@@ -73,8 +73,10 @@ serve(async (req) => {
     console.log(`Job submitted: ${jobId}, status: ${runData.status}`);
 
     // Poll for completion (RunPod async endpoint)
+    // RunPod cold starts can take 30-60+ seconds
     let attempts = 0;
-    const maxAttempts = 60; // 60 seconds max wait
+    const maxAttempts = 120; // 120 seconds max wait for cold starts
+    const pollInterval = 1000;
     
     while (attempts < maxAttempts) {
       const statusResponse = await fetch(`https://api.runpod.ai/v2/chatterbox-turbo/status/${jobId}`, {
@@ -84,14 +86,18 @@ serve(async (req) => {
       });
 
       if (!statusResponse.ok) {
-        console.error("Status check failed");
+        console.error("Status check failed:", statusResponse.status);
         attempts++;
-        await new Promise(r => setTimeout(r, 1000));
+        await new Promise(r => setTimeout(r, pollInterval));
         continue;
       }
 
       const statusData = await statusResponse.json();
-      console.log(`Job ${jobId} status: ${statusData.status}`);
+      
+      // Only log every 10 seconds to reduce noise
+      if (attempts % 10 === 0) {
+        console.log(`Job ${jobId} status: ${statusData.status} (attempt ${attempts})`);
+      }
 
       if (statusData.status === "COMPLETED") {
         // The output contains the audio data
@@ -136,7 +142,7 @@ serve(async (req) => {
 
       // Still in progress, wait and retry
       attempts++;
-      await new Promise(r => setTimeout(r, 1000));
+      await new Promise(r => setTimeout(r, pollInterval));
     }
 
     return new Response(
