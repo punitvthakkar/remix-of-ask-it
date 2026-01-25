@@ -601,6 +601,29 @@ export function PracticeSessionPage() {
           duration_seconds: durationSeconds,
         })
         .eq("id", sessionId);
+
+      // Update event prep_status if this session is linked to an event
+      if (eventId) {
+        // Fetch all completed sessions for this event to calculate average prep status
+        const { data: eventSessions } = await supabase
+          .from("practice_sessions")
+          .select("overall_score")
+          .eq("event_id", eventId)
+          .eq("status", "completed")
+          .not("overall_score", "is", null);
+
+        if (eventSessions && eventSessions.length > 0) {
+          const avgScore = Math.round(
+            eventSessions.reduce((acc, s) => acc + (s.overall_score || 0), 0) / 
+            eventSessions.length
+          );
+          
+          await supabase
+            .from("events")
+            .update({ prep_status: avgScore })
+            .eq("id", eventId);
+        }
+      }
     }
     navigate("/exec/progress");
   };
