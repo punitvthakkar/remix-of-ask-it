@@ -26,8 +26,25 @@ interface AnalystProfileCardProps {
 }
 
 export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpdate }: AnalystProfileCardProps) {
-  const stance = profile.interaction_patterns?.management_stance || 'neutral_professional';
-  const followUp = profile.interaction_patterns?.follow_up_probability || 'medium';
+  // Safely extract values with fallbacks
+  const analystName = profile?.analyst_id?.name || 'Unknown Analyst';
+  const analystFirm = profile?.analyst_id?.firm;
+  const coverageSignals = profile?.analyst_id?.coverage_signals || [];
+  
+  const stance = profile?.interaction_patterns?.management_stance || 'neutral_professional';
+  const followUp = profile?.interaction_patterns?.follow_up_probability || 'medium';
+  
+  const mentalModel = profile?.cognitive_profile?.primary_mental_model || 'Not specified';
+  const metricHierarchy = profile?.cognitive_profile?.metric_hierarchy || [];
+  
+  const questionDna = profile?.question_dna;
+  const signaturePhrases = questionDna?.signature_phrases || [];
+  
+  const predictiveIndicators = profile?.predictive_indicators;
+  const topicsOnBeat = predictiveIndicators?.likely_topics_given_beat || [];
+  const topicsOnMiss = predictiveIndicators?.likely_topics_given_miss || [];
+  
+  const sampleQuestions = profile?.sample_questions || [];
 
   return (
     <Card 
@@ -48,9 +65,9 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
               <User className="h-5 w-5 text-primary-foreground" />
             </div>
             <div>
-              <CardTitle className="text-lg">{profile.analyst_id.name}</CardTitle>
-              {profile.analyst_id.firm && (
-                <p className="text-sm text-muted-foreground">{profile.analyst_id.firm}</p>
+              <CardTitle className="text-lg">{analystName}</CardTitle>
+              {analystFirm && (
+                <p className="text-sm text-muted-foreground">{analystFirm}</p>
               )}
             </div>
           </div>
@@ -73,14 +90,14 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
             Mental Model
           </div>
           <p className="text-sm text-muted-foreground italic">
-            "{profile.cognitive_profile.primary_mental_model}"
+            "{mentalModel}"
           </p>
         </div>
 
         <Separator />
 
         {/* Key Metrics */}
-        {profile.cognitive_profile.metric_hierarchy && profile.cognitive_profile.metric_hierarchy.length > 0 && (
+        {metricHierarchy.length > 0 && (
           <>
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-sm font-medium">
@@ -88,10 +105,10 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
                 Key Metrics
               </div>
               <div className="space-y-1">
-                {profile.cognitive_profile.metric_hierarchy.slice(0, 3).map((m, i) => (
+                {metricHierarchy.slice(0, 3).map((m, i) => (
                   <div key={i} className="text-sm">
-                    <span className="font-medium">{m.metric}</span>
-                    <span className="text-muted-foreground"> — triggers on {m.trigger_threshold}</span>
+                    <span className="font-medium">{m?.metric || 'Unknown'}</span>
+                    <span className="text-muted-foreground"> — triggers on {m?.trigger_threshold || 'N/A'}</span>
                   </div>
                 ))}
               </div>
@@ -107,21 +124,24 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
             Question Style
           </div>
           <div className="text-sm text-muted-foreground">
-            {profile.question_dna?.structural_pattern?.setup_style && (
+            {questionDna?.structural_pattern?.setup_style && (
               <span className="capitalize">
-                {profile.question_dna.structural_pattern.setup_style.replace(/_/g, ' ')}
+                {questionDna.structural_pattern.setup_style.replace(/_/g, ' ')}
               </span>
             )}
-            {profile.question_dna?.structural_pattern?.question_density && (
-              <span> → {profile.question_dna.structural_pattern.question_density.replace(/_/g, ' ')}</span>
+            {questionDna?.structural_pattern?.question_density && (
+              <span> → {questionDna.structural_pattern.question_density.replace(/_/g, ' ')}</span>
             )}
-            {profile.question_dna?.structural_pattern?.closing_style && (
-              <span> → {profile.question_dna.structural_pattern.closing_style.replace(/_/g, ' ')}</span>
+            {questionDna?.structural_pattern?.closing_style && (
+              <span> → {questionDna.structural_pattern.closing_style.replace(/_/g, ' ')}</span>
+            )}
+            {!questionDna?.structural_pattern && (
+              <span>Not specified</span>
             )}
           </div>
-          {profile.question_dna?.signature_phrases && profile.question_dna.signature_phrases.length > 0 && (
+          {signaturePhrases.length > 0 && (
             <div className="flex flex-wrap gap-1">
-              {profile.question_dna.signature_phrases.slice(0, 4).map((phrase, i) => (
+              {signaturePhrases.slice(0, 4).map((phrase, i) => (
                 <Badge key={i} variant="outline" className="text-xs">
                   "{phrase}"
                 </Badge>
@@ -139,27 +159,30 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
             Predictive Triggers
           </div>
           <div className="grid grid-cols-2 gap-2 text-sm">
-            {profile.predictive_indicators?.likely_topics_given_beat?.length > 0 && (
+            {topicsOnBeat.length > 0 && (
               <div>
                 <span className="text-green-600 dark:text-green-400 font-medium">If beat:</span>{" "}
                 <span className="text-muted-foreground">
-                  {profile.predictive_indicators.likely_topics_given_beat.slice(0, 2).join(", ")}
+                  {topicsOnBeat.slice(0, 2).join(", ")}
                 </span>
               </div>
             )}
-            {profile.predictive_indicators?.likely_topics_given_miss?.length > 0 && (
+            {topicsOnMiss.length > 0 && (
               <div>
                 <span className="text-red-600 dark:text-red-400 font-medium">If miss:</span>{" "}
                 <span className="text-muted-foreground">
-                  {profile.predictive_indicators.likely_topics_given_miss.slice(0, 2).join(", ")}
+                  {topicsOnMiss.slice(0, 2).join(", ")}
                 </span>
               </div>
+            )}
+            {topicsOnBeat.length === 0 && topicsOnMiss.length === 0 && (
+              <div className="text-muted-foreground col-span-2">Not specified</div>
             )}
           </div>
         </div>
 
         {/* Sample Question */}
-        {profile.sample_questions && profile.sample_questions.length > 0 && (
+        {sampleQuestions.length > 0 && sampleQuestions[0]?.verbatim && (
           <>
             <Separator />
             <div className="space-y-2 bg-muted/50 p-3 rounded-lg">
@@ -168,19 +191,21 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
                 Sample Question
               </div>
               <blockquote className="text-sm italic border-l-2 border-primary pl-3">
-                "{profile.sample_questions[0].verbatim}"
+                "{sampleQuestions[0].verbatim}"
               </blockquote>
-              <p className="text-xs text-muted-foreground">
-                Pattern: {profile.sample_questions[0].pattern_it_demonstrates}
-              </p>
+              {sampleQuestions[0].pattern_it_demonstrates && (
+                <p className="text-xs text-muted-foreground">
+                  Pattern: {sampleQuestions[0].pattern_it_demonstrates}
+                </p>
+              )}
             </div>
           </>
         )}
 
         {/* Coverage Signals */}
-        {profile.analyst_id.coverage_signals && profile.analyst_id.coverage_signals.length > 0 && (
+        {coverageSignals.length > 0 && (
           <div className="flex flex-wrap gap-1 pt-2">
-            {profile.analyst_id.coverage_signals.slice(0, 4).map((signal, i) => (
+            {coverageSignals.slice(0, 4).map((signal, i) => (
               <Badge key={i} variant="secondary" className="text-xs">
                 {signal}
               </Badge>
