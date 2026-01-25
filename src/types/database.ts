@@ -172,13 +172,23 @@ export interface PersonaTraits {
   generation_guidance?: GenerationGuidance;
 }
 
+// Sample question structure for cognitive profiles
+export interface SampleQuestion {
+  verbatim: string;
+  context?: string;
+  underlying_concern?: string;
+  pattern_it_demonstrates?: string;
+}
+
 export interface Persona {
   id: string;
   organization_id?: string;
   name: string;
   description?: string;
   avatar_url?: string;
+  gender?: string;
   traits: PersonaTraits;
+  sample_questions?: SampleQuestion[] | string[];
   is_preset: boolean;
   is_active: boolean;
   created_by?: string;
