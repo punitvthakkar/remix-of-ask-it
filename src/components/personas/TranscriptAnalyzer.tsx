@@ -52,9 +52,24 @@ export function TranscriptAnalyzer({
       });
       
       if (error) throw error;
-      if (data.error) throw new Error(data.error);
+      if (data?.error) throw new Error(data.error);
       
-      return data.profiles as ExtractedAnalystProfile[];
+      // Validate the response structure
+      const profiles = data?.profiles;
+      if (!profiles || !Array.isArray(profiles)) {
+        throw new Error("Invalid response: expected an array of profiles");
+      }
+      
+      // Filter out any invalid profiles and validate structure
+      const validProfiles = profiles.filter((p): p is ExtractedAnalystProfile => {
+        return p && typeof p === 'object' && typeof p.name === 'string' && p.name.length > 0;
+      });
+      
+      if (validProfiles.length === 0) {
+        throw new Error("No valid analyst profiles found in the transcript. Make sure it contains Q&A with named analysts.");
+      }
+      
+      return validProfiles;
     },
     onSuccess: (profiles) => {
       setExtractedProfiles(profiles);
@@ -80,19 +95,23 @@ export function TranscriptAnalyzer({
       throw new Error("You must be logged in to save personas.");
     }
 
+    // Safely access nested properties with fallbacks
+    const impliedThesis = profileData?.tacticalProfile?.impliedThesis ?? 'No thesis available';
+    const howToHandle = profileData?.strategicRecommendation?.howToHandle ?? 'No recommendation available';
+
     const personaData = {
       name: profileData.firm 
         ? `${profileData.name} (${profileData.firm})`
         : profileData.name,
-      description: `${profileData.tacticalProfile.impliedThesis}. ${profileData.strategicRecommendation.howToHandle}`,
+      description: `${impliedThesis}..${howToHandle}`,
       traits: {
-        aggressiveness: profileData.suggestedTraits.aggressiveness,
-        skepticism: profileData.suggestedTraits.skepticism,
-        follow_up_persistence: profileData.suggestedTraits.follow_up_persistence,
-        focus_areas: profileData.suggestedTraits.focus_areas,
-        style: profileData.suggestedTraits.style,
+        aggressiveness: profileData?.suggestedTraits?.aggressiveness ?? 5,
+        skepticism: profileData?.suggestedTraits?.skepticism ?? 5,
+        follow_up_persistence: profileData?.suggestedTraits?.follow_up_persistence ?? 5,
+        focus_areas: profileData?.suggestedTraits?.focus_areas ?? [],
+        style: profileData?.suggestedTraits?.style ?? 'analytical',
       },
-      sample_questions: profileData.sampleQuestions || [],
+      sample_questions: profileData.sampleQuestions ?? [],
       organization_id: profile.organization_id,
       created_by: user.id,
       is_preset: false,
