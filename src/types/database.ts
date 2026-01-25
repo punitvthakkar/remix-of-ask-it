@@ -109,13 +109,67 @@ export interface QuestionTalkingPoint {
   updated_at: string;
 }
 
+// Cognitive Profile Types (new model)
+export interface CognitiveProfile {
+  primary_mental_model: string;
+  metric_hierarchy: Array<{
+    metric: string;
+    why_they_care: string;
+    trigger_threshold: string;
+  }>;
+  reasoning_style: string;
+  uncertainty_handling: string;
+}
+
+export interface QuestionDNA {
+  structural_pattern: {
+    avg_word_count: number;
+    setup_style: string;
+    question_density: string;
+    closing_style: string;
+  };
+  signature_phrases: string[];
+  topic_transitions: string;
+}
+
+export interface InteractionPatterns {
+  management_stance: string;
+  satisfaction_signals: string;
+  escalation_triggers: string;
+  follow_up_probability: string;
+}
+
+export interface PredictiveIndicators {
+  likely_topics_given_beat: string[];
+  likely_topics_given_miss: string[];
+  likely_topics_given_guidance_change: string[];
+  wildcard_interests: string[];
+}
+
+export interface GenerationGuidance {
+  voice_description: string;
+  do_patterns: string[];
+  dont_patterns: string[];
+  example_prompt_response?: {
+    if_given: string;
+    they_would_ask: string;
+  };
+}
 
 export interface PersonaTraits {
-  aggressiveness: number;
-  skepticism: number;
-  follow_up_persistence: number;
-  focus_areas: string[];
-  style: string;
+  // Legacy fields (for backward compatibility with preset personas)
+  aggressiveness?: number;
+  skepticism?: number;
+  follow_up_persistence?: number;
+  focus_areas?: string[];
+  style?: string;
+  
+  // New cognitive profile fields
+  cognitive_profile?: CognitiveProfile;
+  question_dna?: QuestionDNA;
+  interaction_patterns?: InteractionPatterns;
+  predictive_indicators?: PredictiveIndicators;
+  generation_guidance?: GenerationGuidance;
 }
 
 export interface Persona {

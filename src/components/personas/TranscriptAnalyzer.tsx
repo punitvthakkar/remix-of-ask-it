@@ -19,6 +19,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { AnalystProfileCard } from "./AnalystProfileCard";
 import { extractTextFromPdf } from "@/lib/pdfUtils";
+import { 
+  mapStanceToAggressiveness, 
+  mapFollowUpToSkepticism, 
+  mapFollowUpToPersistence 
+} from "@/lib/personaUtils";
 import type { ExtractedAnalystProfile } from "@/types/analyst";
 
 interface TranscriptAnalyzerProps {
@@ -80,19 +85,37 @@ export function TranscriptAnalyzer({
       throw new Error("You must be logged in to save personas.");
     }
 
+    // Extract stance and follow-up probability from interaction patterns
+    const stance = profileData.interaction_patterns?.management_stance || 'neutral_professional';
+    const followUpProb = profileData.interaction_patterns?.follow_up_probability || 'medium';
+
+    // Map topics from predictive indicators to focus areas
+    const focusAreas = [
+      ...(profileData.predictive_indicators?.likely_topics_given_miss || []),
+      ...(profileData.predictive_indicators?.wildcard_interests || []),
+    ].slice(0, 5);
+
     const personaData = {
-      name: profileData.firm 
-        ? `${profileData.name} (${profileData.firm})`
-        : profileData.name,
-      description: `${profileData.tacticalProfile.impliedThesis}. ${profileData.strategicRecommendation.howToHandle}`,
-      traits: {
-        aggressiveness: profileData.suggestedTraits.aggressiveness,
-        skepticism: profileData.suggestedTraits.skepticism,
-        follow_up_persistence: profileData.suggestedTraits.follow_up_persistence,
-        focus_areas: profileData.suggestedTraits.focus_areas,
-        style: profileData.suggestedTraits.style,
-      },
-      sample_questions: profileData.sampleQuestions || [],
+      name: profileData.analyst_id.firm 
+        ? `${profileData.analyst_id.name} (${profileData.analyst_id.firm})`
+        : profileData.analyst_id.name,
+      description: profileData.generation_guidance?.voice_description || profileData.cognitive_profile.primary_mental_model,
+      traits: JSON.parse(JSON.stringify({
+        // Store the full cognitive profile
+        cognitive_profile: profileData.cognitive_profile,
+        question_dna: profileData.question_dna,
+        interaction_patterns: profileData.interaction_patterns,
+        predictive_indicators: profileData.predictive_indicators,
+        generation_guidance: profileData.generation_guidance,
+        
+        // Also map to legacy fields for backward-compatible display
+        aggressiveness: mapStanceToAggressiveness(stance),
+        skepticism: mapFollowUpToSkepticism(followUpProb),
+        follow_up_persistence: mapFollowUpToPersistence(followUpProb),
+        focus_areas: focusAreas,
+        style: stance,
+      })),
+      sample_questions: profileData.sample_questions?.map(sq => sq.verbatim) || [],
       organization_id: profile.organization_id,
       created_by: user.id,
       is_preset: false,
@@ -230,7 +253,7 @@ export function TranscriptAnalyzer({
             }
           </DialogTitle>
           <DialogDescription>
-            Upload a concall transcript (PDF or TXT) to automatically extract analyst profiles and create personas.
+            Upload a concall transcript (PDF or TXT) to automatically extract analyst cognitive profiles and create personas.
           </DialogDescription>
         </DialogHeader>
 

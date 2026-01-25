@@ -4,12 +4,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { 
   User, 
-  Target, 
   Brain, 
+  BarChart3,
   MessageSquare,
+  Target,
   Quote,
 } from "lucide-react";
 import type { ExtractedAnalystProfile } from "@/types/analyst";
+import { 
+  getStanceColor, 
+  getFollowUpColor, 
+  getManagementStanceLabel,
+  getFollowUpLabel 
+} from "@/lib/personaUtils";
 
 interface AnalystProfileCardProps {
   profile: ExtractedAnalystProfile;
@@ -19,20 +26,8 @@ interface AnalystProfileCardProps {
 }
 
 export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpdate }: AnalystProfileCardProps) {
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case "low": return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
-      case "medium": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
-      case "high": return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
-      default: return "bg-muted text-muted-foreground";
-    }
-  };
-
-  const getBiasColor = (bias: string) => {
-    if (bias.toLowerCase().includes("bull")) return "text-green-600 dark:text-green-400";
-    if (bias.toLowerCase().includes("bear")) return "text-red-600 dark:text-red-400";
-    return "text-muted-foreground";
-  };
+  const stance = profile.interaction_patterns?.management_stance || 'neutral_professional';
+  const followUp = profile.interaction_patterns?.follow_up_probability || 'medium';
 
   return (
     <Card 
@@ -53,98 +48,145 @@ export function AnalystProfileCard({ profile, isSelected, onToggleSelect, isUpda
               <User className="h-5 w-5 text-primary-foreground" />
             </div>
             <div>
-              <CardTitle className="text-lg">{profile.name}</CardTitle>
-              {profile.firm && (
-                <p className="text-sm text-muted-foreground">{profile.firm}</p>
+              <CardTitle className="text-lg">{profile.analyst_id.name}</CardTitle>
+              {profile.analyst_id.firm && (
+                <p className="text-sm text-muted-foreground">{profile.analyst_id.firm}</p>
               )}
             </div>
           </div>
-          <Badge className={getRiskColor(profile.strategicRecommendation.riskLevel)}>
-            {profile.strategicRecommendation.riskLevel} Risk
-          </Badge>
+          <div className="flex gap-2">
+            <Badge className={getStanceColor(stance)}>
+              {getManagementStanceLabel(stance)}
+            </Badge>
+            <Badge className={getFollowUpColor(followUp)}>
+              {getFollowUpLabel(followUp)}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
 
       <CardContent className="pt-4 space-y-4">
-        {/* Tactical Profile */}
+        {/* Mental Model */}
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <Target className="h-4 w-4 text-primary" />
-            Tactical Profile
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <div>
-              <span className="text-muted-foreground">Focus:</span>{" "}
-              <span className="font-medium">{profile.tacticalProfile.primaryFocus}</span>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Bias:</span>{" "}
-              <span className={`font-medium ${getBiasColor(profile.tacticalProfile.positioningBias)}`}>
-                {profile.tacticalProfile.positioningBias}
-              </span>
-            </div>
-            <div className="col-span-2">
-              <span className="text-muted-foreground">Depth:</span>{" "}
-              <span className="font-medium">{profile.tacticalProfile.industryDepth}</span>
-            </div>
+            <Brain className="h-4 w-4 text-primary" />
+            Mental Model
           </div>
           <p className="text-sm text-muted-foreground italic">
-            "{profile.tacticalProfile.impliedThesis}"
+            "{profile.cognitive_profile.primary_mental_model}"
           </p>
         </div>
 
         <Separator />
 
-        {/* Behavioral Profile */}
+        {/* Key Metrics */}
+        {profile.cognitive_profile.metric_hierarchy && profile.cognitive_profile.metric_hierarchy.length > 0 && (
+          <>
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <BarChart3 className="h-4 w-4 text-primary" />
+                Key Metrics
+              </div>
+              <div className="space-y-1">
+                {profile.cognitive_profile.metric_hierarchy.slice(0, 3).map((m, i) => (
+                  <div key={i} className="text-sm">
+                    <span className="font-medium">{m.metric}</span>
+                    <span className="text-muted-foreground"> — triggers on {m.trigger_threshold}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <Separator />
+          </>
+        )}
+
+        {/* Question Style */}
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <Brain className="h-4 w-4 text-primary" />
-            Behavioral Profile
+            <MessageSquare className="h-4 w-4 text-primary" />
+            Question Style
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="outline">{profile.behavioralProfile.interactionStyle}</Badge>
-            <Badge variant="outline">Ego: {profile.behavioralProfile.egoLevel}</Badge>
-            <Badge variant="outline">{profile.behavioralProfile.cognitiveBias}</Badge>
+          <div className="text-sm text-muted-foreground">
+            {profile.question_dna?.structural_pattern?.setup_style && (
+              <span className="capitalize">
+                {profile.question_dna.structural_pattern.setup_style.replace(/_/g, ' ')}
+              </span>
+            )}
+            {profile.question_dna?.structural_pattern?.question_density && (
+              <span> → {profile.question_dna.structural_pattern.question_density.replace(/_/g, ' ')}</span>
+            )}
+            {profile.question_dna?.structural_pattern?.closing_style && (
+              <span> → {profile.question_dna.structural_pattern.closing_style.replace(/_/g, ' ')}</span>
+            )}
           </div>
+          {profile.question_dna?.signature_phrases && profile.question_dna.signature_phrases.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {profile.question_dna.signature_phrases.slice(0, 4).map((phrase, i) => (
+                <Badge key={i} variant="outline" className="text-xs">
+                  "{phrase}"
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
 
         <Separator />
 
-        {/* Strategic Recommendation */}
+        {/* Predictive Triggers */}
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <MessageSquare className="h-4 w-4 text-primary" />
-            How to Handle
+            <Target className="h-4 w-4 text-primary" />
+            Predictive Triggers
           </div>
-          <p className="text-sm">{profile.strategicRecommendation.howToHandle}</p>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            {profile.predictive_indicators?.likely_topics_given_beat?.length > 0 && (
+              <div>
+                <span className="text-green-600 dark:text-green-400 font-medium">If beat:</span>{" "}
+                <span className="text-muted-foreground">
+                  {profile.predictive_indicators.likely_topics_given_beat.slice(0, 2).join(", ")}
+                </span>
+              </div>
+            )}
+            {profile.predictive_indicators?.likely_topics_given_miss?.length > 0 && (
+              <div>
+                <span className="text-red-600 dark:text-red-400 font-medium">If miss:</span>{" "}
+                <span className="text-muted-foreground">
+                  {profile.predictive_indicators.likely_topics_given_miss.slice(0, 2).join(", ")}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Evidence */}
-        <div className="space-y-2 bg-muted/50 p-3 rounded-lg">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <Quote className="h-4 w-4 text-muted-foreground" />
-            Evidence
-          </div>
-          <blockquote className="text-sm italic border-l-2 border-primary pl-3">
-            "{profile.evidence.quote}"
-          </blockquote>
-          <p className="text-xs text-muted-foreground">{profile.evidence.reasoning}</p>
-        </div>
+        {/* Sample Question */}
+        {profile.sample_questions && profile.sample_questions.length > 0 && (
+          <>
+            <Separator />
+            <div className="space-y-2 bg-muted/50 p-3 rounded-lg">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <Quote className="h-4 w-4 text-muted-foreground" />
+                Sample Question
+              </div>
+              <blockquote className="text-sm italic border-l-2 border-primary pl-3">
+                "{profile.sample_questions[0].verbatim}"
+              </blockquote>
+              <p className="text-xs text-muted-foreground">
+                Pattern: {profile.sample_questions[0].pattern_it_demonstrates}
+              </p>
+            </div>
+          </>
+        )}
 
-        {/* Suggested Traits Preview */}
-        <div className="flex flex-wrap gap-2">
-          <Badge variant="secondary" className="text-xs">
-            Aggression: {profile.suggestedTraits.aggressiveness}/10
-          </Badge>
-          <Badge variant="secondary" className="text-xs">
-            Skepticism: {profile.suggestedTraits.skepticism}/10
-          </Badge>
-          {profile.suggestedTraits.focus_areas.slice(0, 2).map((area) => (
-            <Badge key={area} variant="outline" className="text-xs capitalize">
-              {area.replace(/_/g, " ")}
-            </Badge>
-          ))}
-        </div>
+        {/* Coverage Signals */}
+        {profile.analyst_id.coverage_signals && profile.analyst_id.coverage_signals.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-2">
+            {profile.analyst_id.coverage_signals.slice(0, 4).map((signal, i) => (
+              <Badge key={i} variant="secondary" className="text-xs">
+                {signal}
+              </Badge>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
