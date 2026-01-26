@@ -1,184 +1,184 @@
 
-# Speed Up First Practice Session Interaction
+# Fix: Practice Session Conversation View Issues
 
-## Problem Analysis
+## Problem Summary
 
-When a user starts a practice session, they must wait for:
-1. **Document extraction** (10-30s if not cached): Download PDF → extract text → send to AI for summarization → store in database
-2. **Initial question generation** (2-5s): AI generates persona-specific opening question grounded in the document
+Three distinct bugs in the practice session conversation view:
 
-This creates a poor UX where the user sees a loading spinner for 15-35 seconds before the analyst asks the first question.
+1. **Window focus causes messages to disappear/reload** - When user tabs away and returns, questions vanish briefly, show loading, then reappear
+2. **Audio continues after exiting chat** - If user leaves before TTS loads, audio still plays after navigation
+3. **First question always uses female voice** - Gender detection is async and completes after first question is spoken
 
-## Root Cause
+---
 
-The document extraction is **lazy-loaded** - it only happens when the user enters the practice session. The architecture already has caching (`document_content` table), but the cache is populated on-demand rather than proactively.
+## Root Cause Analysis
 
-## Solution: Pre-Extract Documents When Materials Are Uploaded
+### Issue 1: Window Focus Refetch
 
-The key insight is that documents rarely change after upload. We should extract and cache document content **at upload time** rather than at practice session start time.
+React Query's default behavior is `refetchOnWindowFocus: true`. The document-context query has `staleTime: Infinity` but no explicit `refetchOnWindowFocus: false`. When window regains focus:
 
-### Implementation Strategy
-
+```text
+Window regains focus
+      ↓
+React Query checks document-context query
+      ↓
+refetchOnWindowFocus: true (default) triggers refetch
+      ↓
+isExtractingDocs becomes true
+      ↓
+UI shows loading state, messages temporarily hidden/obscured
 ```
-CURRENT FLOW (slow):
-┌────────────────┐    ┌─────────────────────┐    ┌──────────────────┐
-│ User uploads   │ -> │ User starts session │ -> │ Wait for extract │
-│ document       │    │                     │    │ + AI summary     │
-│                │    │ (shows loading)     │    │ (15-35 seconds)  │
-└────────────────┘    └─────────────────────┘    └──────────────────┘
 
-IMPROVED FLOW (fast):
-┌────────────────┐    ┌────────────────────────┐
-│ User uploads   │ -> │ Background extraction  │  (async, no waiting)
-│ document       │    │ + AI summary           │
-└────────────────┘    └────────────────────────┘
-                              ↓
-┌─────────────────────┐    ┌──────────────────┐
-│ User starts session │ -> │ Cache hit!       │  (instant)
-│                     │    │ Generate question│  (2-5 seconds)
-└─────────────────────┘    └──────────────────┘
+### Issue 2: Audio Plays After Exit
+
+The component has cleanup for speech recognition but **NOT** for TTS:
+
+```typescript
+// Existing cleanup (lines 564-571)
+useEffect(() => {
+  return () => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();  // ✓ Speech recognition cleaned up
+    }
+  };
+}, []);
+
+// Missing: TTS cleanup
+// stop() function from useTTS is never called on unmount
+```
+
+The TTS request is made, user navigates away, but the fetch continues. When audio arrives, it plays because the Audio object still exists.
+
+### Issue 3: First Question Gender Mismatch
+
+The timing sequence creates a race condition:
+
+```text
+1. Component mounts
+2. detectedGender initialized to "female" (line 81)
+3. Persona query starts fetching
+4. Persona query completes → triggers gender detection useEffect
+5. Session ID is created → triggers generateInitialQuestion
+6. generateInitialQuestion uses detectedGender ("female") ← WRONG
+7. Gender detection API returns → detectedGender set to "male" ← TOO LATE
+8. Second question uses correct gender
 ```
 
 ---
 
-## Step 1: Trigger Extraction on Document Upload
+## Solution
 
-**File:** `src/pages/ir/CreateEventPage.tsx` (or wherever materials are uploaded)
+### Fix 1: Disable Window Focus Refetch
 
-When a document is uploaded to an event, fire-and-forget a call to `extract-document` to pre-populate the cache:
+Add `refetchOnWindowFocus: false` to all queries in the practice session to prevent refetching when window regains focus.
 
-```typescript
-// After successful upload, trigger background extraction
-supabase.functions.invoke("extract-document", {
-  body: { materialId: newMaterial.id }
-}).catch(err => console.warn("Background extraction failed:", err));
-// Don't await - let it run in background
-```
-
-**Also add to:** `EventDetailPage.tsx` (if materials can be added there)
-
----
-
-## Step 2: Add Visual Feedback for Extraction Status
-
-Show a subtle indicator in the event materials list showing extraction status:
+**File:** `src/pages/exec/PracticeSessionPage.tsx`
 
 ```typescript
-// In material list, query document_content to check status
-const { data: extractionStatus } = useQuery({
-  queryKey: ["extraction-status", material.id],
-  queryFn: async () => {
-    const { data } = await supabase
-      .from("document_content")
-      .select("id, summary")
-      .eq("material_id", material.id)
-      .maybeSingle();
-    return data ? (data.summary?.startsWith("EXTRACTION_FAILED") ? "failed" : "ready") : "pending";
-  }
+// For document-context query (line 216-254)
+const { data: documentContext = "", isLoading: isExtractingDocs } = useQuery({
+  queryKey: ["document-context", eventId, eventMaterials?.map(m => m.id).join(",")],
+  queryFn: async () => { ... },
+  enabled: !!eventMaterials && eventMaterials.length > 0,
+  staleTime: Infinity,
+  gcTime: 1000 * 60 * 30,
+  refetchOnWindowFocus: false,  // ADD THIS
 });
 
-// Show: ✓ Ready | ⏳ Processing | ⚠ Failed
+// Also add to persona query (line 137-157)
+// And event-materials query (line 200-213)
+// And practice-questions query (line 182-197)
 ```
 
----
+### Fix 2: Stop TTS on Component Unmount
 
-## Step 3: Improve Loading UX in PracticeSessionPage
+Add a cleanup useEffect that calls the `stop()` function from the TTS hook when the component unmounts.
 
-While we pre-extract documents, there may still be edge cases (new uploads, failed extractions). Improve the waiting experience:
-
-1. **Show what's happening** during document loading
-2. **Start TTS and mic initialization** in parallel with document loading
-3. **Use streaming** for the initial question (if possible)
+**File:** `src/pages/exec/PracticeSessionPage.tsx`
 
 ```typescript
-// Instead of generic "Loading..." show:
-{isExtractingDocs && (
-  <div className="flex items-center gap-2 text-muted-foreground">
-    <FileText className="h-4 w-4 animate-pulse" />
-    <span>Reading investor materials...</span>
-  </div>
-)}
-{isLoading && !isExtractingDocs && (
-  <div className="flex items-center gap-2 text-muted-foreground">
-    <Sparkles className="h-4 w-4 animate-pulse" />
-    <span>{persona?.name} is preparing their first question...</span>
-  </div>
-)}
-```
-
----
-
-## Step 4: Add Pre-Warm on Practice Mode Page
-
-When user selects an event in `PracticeModePage`, start extraction in background before they even click "Start":
-
-```typescript
-// In PracticeModePage, when event is selected:
+// Add new cleanup effect after existing recognition cleanup
 useEffect(() => {
-  if (selectedEvent) {
-    // Pre-warm: fetch materials and trigger extraction for any not cached
-    const prewarm = async () => {
-      const { data: materials } = await supabase
-        .from("event_materials")
-        .select("id")
-        .eq("event_id", selectedEvent);
-      
-      for (const m of materials || []) {
-        // Check if already cached
-        const { data: cached } = await supabase
-          .from("document_content")
-          .select("id")
-          .eq("material_id", m.id)
-          .maybeSingle();
-        
-        if (!cached) {
-          // Fire and forget
-          supabase.functions.invoke("extract-document", {
-            body: { materialId: m.id }
-          }).catch(() => {});
-        }
-      }
-    };
-    prewarm();
-  }
-}, [selectedEvent]);
+  return () => {
+    // Stop any playing/loading TTS audio when leaving the page
+    stop();
+  };
+}, [stop]);
 ```
 
+This ensures:
+- Pending TTS fetch requests are aborted (via AbortController)
+- Any playing audio is stopped immediately
+- Loading/playing states are reset
+
+### Fix 3: Wait for Gender Detection Before First Question
+
+Ensure the initial question generation waits until gender detection has completed. Two approaches:
+
+**Option A: Track gender detection loading state (Recommended)**
+
+```typescript
+// Add state to track if gender detection is complete
+const [isGenderDetected, setIsGenderDetected] = useState(false);
+
+// Modify gender detection effect
+useEffect(() => {
+  const detectGender = async () => {
+    if (!persona?.name) return;
+    
+    try {
+      const response = await supabase.functions.invoke("detect-gender", {
+        body: { name: persona.name },
+      });
+      
+      if (response.data?.gender) {
+        setDetectedGender(response.data.gender);
+      }
+    } catch (error) {
+      console.warn("Failed to detect gender, using fallback:", error);
+      setDetectedGender("female");
+    } finally {
+      setIsGenderDetected(true);  // Mark as complete
+    }
+  };
+  
+  detectGender();
+}, [persona?.name]);
+
+// Modify initial question trigger to wait for gender
+useEffect(() => {
+  if (persona && sessionId && messages.length === 0 && !isExtractingDocs && isGenderDetected) {
+    generateInitialQuestion();
+  }
+}, [persona, sessionId, isExtractingDocs, isGenderDetected]);
+```
+
+This ensures `generateInitialQuestion` only runs after:
+1. Persona is loaded
+2. Session is created
+3. Documents are extracted
+4. Gender is detected
+
 ---
 
-## Files to Modify
+## Implementation Summary
 
-| File | Change |
-|------|--------|
-| `src/pages/ir/CreateEventPage.tsx` | Trigger background extraction on upload |
-| `src/pages/ir/EventDetailPage.tsx` | Trigger background extraction if materials added here |
-| `src/pages/exec/PracticeModePage.tsx` | Pre-warm extraction when event selected |
-| `src/pages/exec/PracticeSessionPage.tsx` | Improve loading UX with contextual messages |
-
----
-
-## Expected Outcome
-
-| Scenario | Before | After |
-|----------|--------|-------|
-| First session with new document | 15-35 seconds wait | 15-35s (but happens during upload, not session start) |
-| Session with pre-extracted docs | 2-5 seconds | 2-5 seconds (unchanged, already fast) |
-| Session after selecting event | 15-35 seconds | ~2-5 seconds (pre-warmed during selection) |
-
-**Result:** Most users will experience near-instant session starts because documents are already processed.
+| Issue | Fix | Lines Affected |
+|-------|-----|----------------|
+| Window focus refetch | Add `refetchOnWindowFocus: false` to all queries | ~137, ~182, ~200, ~216 |
+| Audio after exit | Add cleanup useEffect calling `stop()` | Add after line 571 |
+| First question gender | Track `isGenderDetected` state, wait in trigger | ~81, ~160-180, ~335-339 |
 
 ---
 
 ## Technical Notes
 
-1. **Edge function timeout**: The `extract-document` function may take up to 30 seconds for large PDFs. Fire-and-forget calls from the frontend are fine - the edge function will complete independently.
+1. **No breaking changes** - All fixes are additive or modify existing behavior minimally
 
-2. **Rate limiting**: Pre-warming multiple documents at once could hit rate limits. Consider adding a small delay between calls:
-   ```typescript
-   for (const m of materials) {
-     await new Promise(r => setTimeout(r, 500));
-     supabase.functions.invoke(...)
-   }
-   ```
+2. **Performance impact** - Negligible; we're preventing unnecessary refetches and adding a single boolean check
 
-3. **Error handling**: Pre-warm failures are non-critical. The session page already handles missing cache gracefully by extracting on-demand.
+3. **Edge case: Gender detection failure** - The `finally` block ensures `isGenderDetected` is always set, so even if detection fails, the session proceeds with fallback
+
+4. **Edge case: User exits during TTS loading** - The AbortController in useTTS already handles this; calling `stop()` on unmount triggers the abort
+
+5. **Voice-only mode compatibility** - All fixes work seamlessly with voice-only mode since they operate at the correct lifecycle points
