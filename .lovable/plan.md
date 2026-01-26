@@ -1,176 +1,184 @@
 
-# Sign-In Flow Fix Plan
+# Speed Up First Practice Session Interaction
 
-## Summary
-The sign-in flow has significant timing and race condition issues that cause delays and repeated rendering. The core problems are:
-1. Loading state is set to false before profile/roles finish loading
-2. Redirect logic can't distinguish between "still loading" vs "no data exists"
-3. Double-fetching from both auth listener and getSession
+## Problem Analysis
 
----
+When a user starts a practice session, they must wait for:
+1. **Document extraction** (10-30s if not cached): Download PDF → extract text → send to AI for summarization → store in database
+2. **Initial question generation** (2-5s): AI generates persona-specific opening question grounded in the document
 
-## Step 1: Fix AuthContext Loading State Management
+This creates a poor UX where the user sees a loading spinner for 15-35 seconds before the analyst asks the first question.
 
-**File:** `src/contexts/AuthContext.tsx`
+## Root Cause
 
-**Problem:** `isLoading` is set to `false` immediately after auth state changes, before profile and roles are fetched.
+The document extraction is **lazy-loaded** - it only happens when the user enters the practice session. The architecture already has caching (`document_content` table), but the cache is populated on-demand rather than proactively.
 
-**Solution:** Track loading state properly by:
-- Adding a separate `isProfileLoading` state
-- Only setting `isLoading` to false after BOTH auth AND profile/roles are ready
-- Using a flag to prevent double-initialization from both `onAuthStateChange` and `getSession`
+## Solution: Pre-Extract Documents When Materials Are Uploaded
 
-```text
-Changes:
-- Add `isProfileLoading` state variable
-- Modify `fetchProfileAndRoles` to set this state
-- Compute final `isLoading` as: authLoading OR isProfileLoading
-- Add initialization flag to prevent double-fetching
+The key insight is that documents rarely change after upload. We should extract and cache document content **at upload time** rather than at practice session start time.
+
+### Implementation Strategy
+
+```
+CURRENT FLOW (slow):
+┌────────────────┐    ┌─────────────────────┐    ┌──────────────────┐
+│ User uploads   │ -> │ User starts session │ -> │ Wait for extract │
+│ document       │    │                     │    │ + AI summary     │
+│                │    │ (shows loading)     │    │ (15-35 seconds)  │
+└────────────────┘    └─────────────────────┘    └──────────────────┘
+
+IMPROVED FLOW (fast):
+┌────────────────┐    ┌────────────────────────┐
+│ User uploads   │ -> │ Background extraction  │  (async, no waiting)
+│ document       │    │ + AI summary           │
+└────────────────┘    └────────────────────────┘
+                              ↓
+┌─────────────────────┐    ┌──────────────────┐
+│ User starts session │ -> │ Cache hit!       │  (instant)
+│                     │    │ Generate question│  (2-5 seconds)
+└─────────────────────┘    └──────────────────┘
 ```
 
 ---
 
-## Step 2: Simplify LoginPage Redirect Logic
+## Step 1: Trigger Extraction on Document Upload
 
-**File:** `src/components/auth/LoginPage.tsx`
+**File:** `src/pages/ir/CreateEventPage.tsx` (or wherever materials are uploaded)
 
-**Problem:** The current logic tries to wait for profile/roles by checking if both are empty, but this is ambiguous.
-
-**Solution:** Wait for `isLoading` to be definitively false (which now includes profile loading), then make clear redirect decisions:
-- If user has roles → redirect based on role
-- If user has profile but no roles → redirect to IR (edge case)
-- If user has no profile → redirect to onboarding
-
-```text
-Changes:
-- Remove the ambiguous "profile === null && roles.length === 0" check
-- Rely on the improved `isLoading` which now waits for profile/roles
-- Simplify redirect conditions
-```
-
----
-
-## Step 3: Add forwardRef to Skeleton and EventCard (Bonus Fix)
-
-**Files:** 
-- `src/components/ui/skeleton.tsx`
-- `src/components/shared/EventCard.tsx`
-
-**Problem:** Console warnings about function components not being given refs.
-
-**Solution:** Wrap both components with `React.forwardRef` to eliminate warnings:
-
-```text
-Skeleton:
-- Convert to forwardRef pattern
-- Add displayName
-
-EventCard:
-- Convert to forwardRef pattern
-- Forward ref to the Card component
-- Add displayName
-```
-
----
-
-## Technical Details
-
-### AuthContext Changes (Detailed)
+When a document is uploaded to an event, fire-and-forget a call to `extract-document` to pre-populate the cache:
 
 ```typescript
-// Add new state
-const [isInitialized, setIsInitialized] = useState(false);
-const [isProfileLoading, setIsProfileLoading] = useState(false);
+// After successful upload, trigger background extraction
+supabase.functions.invoke("extract-document", {
+  body: { materialId: newMaterial.id }
+}).catch(err => console.warn("Background extraction failed:", err));
+// Don't await - let it run in background
+```
 
-// Modify fetchProfileAndRoles
-const fetchProfileAndRoles = async (authUser: User) => {
-  setIsProfileLoading(true);
-  try {
-    // ... existing fetch logic
-  } finally {
-    setIsProfileLoading(false);
+**Also add to:** `EventDetailPage.tsx` (if materials can be added there)
+
+---
+
+## Step 2: Add Visual Feedback for Extraction Status
+
+Show a subtle indicator in the event materials list showing extraction status:
+
+```typescript
+// In material list, query document_content to check status
+const { data: extractionStatus } = useQuery({
+  queryKey: ["extraction-status", material.id],
+  queryFn: async () => {
+    const { data } = await supabase
+      .from("document_content")
+      .select("id, summary")
+      .eq("material_id", material.id)
+      .maybeSingle();
+    return data ? (data.summary?.startsWith("EXTRACTION_FAILED") ? "failed" : "ready") : "pending";
   }
-};
+});
 
-// Modify useEffect
+// Show: ✓ Ready | ⏳ Processing | ⚠ Failed
+```
+
+---
+
+## Step 3: Improve Loading UX in PracticeSessionPage
+
+While we pre-extract documents, there may still be edge cases (new uploads, failed extractions). Improve the waiting experience:
+
+1. **Show what's happening** during document loading
+2. **Start TTS and mic initialization** in parallel with document loading
+3. **Use streaming** for the initial question (if possible)
+
+```typescript
+// Instead of generic "Loading..." show:
+{isExtractingDocs && (
+  <div className="flex items-center gap-2 text-muted-foreground">
+    <FileText className="h-4 w-4 animate-pulse" />
+    <span>Reading investor materials...</span>
+  </div>
+)}
+{isLoading && !isExtractingDocs && (
+  <div className="flex items-center gap-2 text-muted-foreground">
+    <Sparkles className="h-4 w-4 animate-pulse" />
+    <span>{persona?.name} is preparing their first question...</span>
+  </div>
+)}
+```
+
+---
+
+## Step 4: Add Pre-Warm on Practice Mode Page
+
+When user selects an event in `PracticeModePage`, start extraction in background before they even click "Start":
+
+```typescript
+// In PracticeModePage, when event is selected:
 useEffect(() => {
-  let initialized = false;
-  
-  const initAuth = async () => {
-    if (initialized) return;
-    initialized = true;
-    
-    const { data: { session } } = await supabase.auth.getSession();
-    setSession(session);
-    setUser(session?.user ?? null);
-    
-    if (session?.user) {
-      await fetchProfileAndRoles(session.user);
-    }
-    
-    setIsLoading(false);
-    setIsInitialized(true);
-  };
-
-  const { data: { subscription } } = supabase.auth.onAuthStateChange(
-    async (event, currentSession) => {
-      // Only handle changes AFTER initial load
-      if (!isInitialized) return;
+  if (selectedEvent) {
+    // Pre-warm: fetch materials and trigger extraction for any not cached
+    const prewarm = async () => {
+      const { data: materials } = await supabase
+        .from("event_materials")
+        .select("id")
+        .eq("event_id", selectedEvent);
       
-      setSession(currentSession);
-      setUser(currentSession?.user ?? null);
-      
-      if (currentSession?.user) {
-        await fetchProfileAndRoles(currentSession.user);
-      } else {
-        setProfile(null);
-        setRoles([]);
+      for (const m of materials || []) {
+        // Check if already cached
+        const { data: cached } = await supabase
+          .from("document_content")
+          .select("id")
+          .eq("material_id", m.id)
+          .maybeSingle();
+        
+        if (!cached) {
+          // Fire and forget
+          supabase.functions.invoke("extract-document", {
+            body: { materialId: m.id }
+          }).catch(() => {});
+        }
       }
-    }
-  );
-
-  initAuth();
-
-  return () => subscription.unsubscribe();
-}, []);
-
-// Exposed loading state combines both
-const combinedIsLoading = isLoading || isProfileLoading;
-```
-
-### LoginPage Changes (Detailed)
-
-```typescript
-useEffect(() => {
-  // Wait for auth AND profile to finish loading
-  if (authLoading) return;
-  if (!user) return; // Not logged in, stay on login page
-  
-  // Now we're sure isLoading is false AND profile/roles are loaded
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
-  
-  if (from) {
-    navigate(from, { replace: true });
-  } else if (roles.includes('ir_admin') || roles.includes('ir_member')) {
-    navigate('/ir', { replace: true });
-  } else if (roles.includes('executive')) {
-    navigate('/exec', { replace: true });
-  } else if (!profile?.organization_id) {
-    navigate('/onboarding', { replace: true });
-  } else {
-    // Has org but no recognized roles - unusual, default to IR
-    navigate('/ir', { replace: true });
+    };
+    prewarm();
   }
-}, [user, profile, roles, authLoading, navigate, location]);
+}, [selectedEvent]);
 ```
+
+---
+
+## Files to Modify
+
+| File | Change |
+|------|--------|
+| `src/pages/ir/CreateEventPage.tsx` | Trigger background extraction on upload |
+| `src/pages/ir/EventDetailPage.tsx` | Trigger background extraction if materials added here |
+| `src/pages/exec/PracticeModePage.tsx` | Pre-warm extraction when event selected |
+| `src/pages/exec/PracticeSessionPage.tsx` | Improve loading UX with contextual messages |
 
 ---
 
 ## Expected Outcome
 
-After these changes:
-1. Sign-in will wait properly for profile and roles to load before redirecting
-2. No more repeated re-renders of the login form
-3. Clear, predictable redirect behavior
-4. Console warnings about refs will be eliminated
-5. Faster perceived login as the loading state accurately reflects readiness
+| Scenario | Before | After |
+|----------|--------|-------|
+| First session with new document | 15-35 seconds wait | 15-35s (but happens during upload, not session start) |
+| Session with pre-extracted docs | 2-5 seconds | 2-5 seconds (unchanged, already fast) |
+| Session after selecting event | 15-35 seconds | ~2-5 seconds (pre-warmed during selection) |
+
+**Result:** Most users will experience near-instant session starts because documents are already processed.
+
+---
+
+## Technical Notes
+
+1. **Edge function timeout**: The `extract-document` function may take up to 30 seconds for large PDFs. Fire-and-forget calls from the frontend are fine - the edge function will complete independently.
+
+2. **Rate limiting**: Pre-warming multiple documents at once could hit rate limits. Consider adding a small delay between calls:
+   ```typescript
+   for (const m of materials) {
+     await new Promise(r => setTimeout(r, 500));
+     supabase.functions.invoke(...)
+   }
+   ```
+
+3. **Error handling**: Pre-warm failures are non-critical. The session page already handles missing cache gracefully by extracting on-demand.
