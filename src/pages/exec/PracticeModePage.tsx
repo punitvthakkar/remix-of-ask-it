@@ -99,6 +99,40 @@ export function PracticeModePage() {
     }
   }, [preSelectedEventId, events]);
 
+  // Pre-warm document extraction when event is selected
+  useEffect(() => {
+    if (!selectedEvent) return;
+
+    const prewarmExtraction = async () => {
+      const { data: materials } = await supabase
+        .from("event_materials")
+        .select("id")
+        .eq("event_id", selectedEvent);
+
+      if (!materials || materials.length === 0) return;
+
+      for (const m of materials) {
+        // Check if already cached
+        const { data: cached } = await supabase
+          .from("document_content")
+          .select("id")
+          .eq("material_id", m.id)
+          .maybeSingle();
+
+        if (!cached) {
+          // Add small delay between calls to avoid rate limits
+          await new Promise((r) => setTimeout(r, 300));
+          // Fire and forget
+          supabase.functions.invoke("extract-document", {
+            body: { materialId: m.id },
+          }).catch(() => {});
+        }
+      }
+    };
+
+    prewarmExtraction();
+  }, [selectedEvent]);
+
   const startSession = () => {
     if (!selectedMode || !selectedPersona) return;
     const params = new URLSearchParams({

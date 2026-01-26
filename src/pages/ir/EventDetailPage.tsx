@@ -90,7 +90,7 @@ export function EventDetailPage() {
 
       if (uploadError) throw uploadError;
 
-      const { error: insertError } = await supabase
+      const { data: newMaterial, error: insertError } = await supabase
         .from("event_materials")
         .insert({
           event_id: id,
@@ -98,9 +98,18 @@ export function EventDetailPage() {
           file_path: filePath,
           file_type: file.type,
           file_size: file.size,
-        });
+        })
+        .select()
+        .single();
 
       if (insertError) throw insertError;
+
+      // Trigger background document extraction (fire-and-forget)
+      if (newMaterial) {
+        supabase.functions.invoke("extract-document", {
+          body: { materialId: newMaterial.id },
+        }).catch((err) => console.warn("Background extraction failed:", err));
+      }
 
       toast({ title: "File uploaded successfully" });
       queryClient.invalidateQueries({ queryKey: ["event-materials", id] });
