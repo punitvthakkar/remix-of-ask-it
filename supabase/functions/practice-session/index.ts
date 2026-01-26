@@ -28,6 +28,49 @@ interface RequestBody {
   action?: string;
 }
 
+// Scoring rubric for consistent evaluation
+const SCORING_RUBRIC = `
+SCORING RUBRIC - Evaluate the executive's response across these 4 dimensions:
+
+1. DIRECTNESS (Did they answer the actual question you asked?)
+   - 0-20: Deflected, gave non-answer, or talked around the question
+   - 21-40: Partially addressed it but mostly tangential
+   - 41-60: Addressed the question but incomplete or vague
+   - 61-80: Clear answer with only minor gaps
+   - 81-100: Direct, complete answer to exactly what you asked
+
+2. DATA SPECIFICITY (Did they use concrete numbers, metrics, or examples?)
+   - 0-40: No data at all, only vague generalizations
+   - 41-70: Some numbers mentioned but not clearly tied to your question
+   - 71-100: Specific, relevant metrics that directly support their answer
+
+3. CONCISENESS (Did they stay focused without rambling?)
+   - 0-40: Rambling, unfocused, excessive filler, or way too long
+   - 41-70: Some unnecessary content but mostly on point
+   - 71-100: Tight and efficient - every sentence adds value
+
+4. CONFIDENCE (Did they sound credible and authoritative?)
+   - 0-40: Excessive hedging, uncertain, defensive, or evasive
+   - 41-70: Adequate delivery but not commanding
+   - 71-100: Authoritative and credible without arrogance
+
+Your OVERALL SCORE should weight these dimensions based on your personality and what matters most to you as an analyst.
+`;
+
+// Get persona-adjusted scoring guidance based on traits
+function getPersonaScoringSeverity(traits: PersonaTraits | undefined): string {
+  const skepticism = traits?.skepticism || 5;
+  const aggressiveness = traits?.aggressiveness || 5;
+  
+  if (skepticism >= 8 || aggressiveness >= 8) {
+    return `\nSCORING SEVERITY: You are a TOUGH grader. You rarely give overall scores above 80. Vague or evasive answers get 40s or below. You need proof and specifics. Generic corporate-speak annoys you.`;
+  } else if (skepticism >= 5 || aggressiveness >= 5) {
+    return `\nSCORING SEVERITY: You are a FAIR grader. Strong, data-backed answers get 75-85. Average answers with some gaps get 55-70. Poor answers get below 50.`;
+  } else {
+    return `\nSCORING SEVERITY: You are a SUPPORTIVE grader. You look for the positive while still identifying gaps. Good effort with reasonable substance gets 65+. You're encouraging but still honest.`;
+  }
+}
+
 // Build a rich character description for the persona
 function buildPersonaCharacter(
   name: string | undefined,
@@ -290,8 +333,9 @@ serve(async (req) => {
       });
     }
 
-    // Build character for follow-up
+    // Build character for follow-up with scoring rubric and persona-adjusted grading
     const characterDescription = buildPersonaCharacter(personaName, personaDescription, personaTraits, sampleQuestions);
+    const scoringSeverity = getPersonaScoringSeverity(personaTraits);
 
     const systemPrompt = `${characterDescription}
 
@@ -302,9 +346,12 @@ STYLE RULES (ALWAYS FOLLOW):
 - Never use "not only X but Y" phrasing or similar transformative contrast structures
 
 You are in a practice Q&A session with a corporate executive. Your job is to:
-1. Assess their response honestly - did they actually answer your question?
-2. Give them brief, actionable feedback
-3. Ask your next question based on their response, but don't get annoyingly obsessed with something again and again, build further on what you asked first and what you learn from the executive.
+1. Assess their response honestly using the scoring rubric below
+2. Give them brief, actionable feedback in your voice
+3. Ask your next question based on their response (don't obsess over the same topic - build on what you learn)
+
+${SCORING_RUBRIC}
+${scoringSeverity}
 
 Be yourself. Your personality should come through in both your feedback and your next question. Your question should make complete sense to any independent observer and should be grounded in reality.
 
@@ -343,13 +390,29 @@ Assess this response and prepare your next question. Remember: ONE topic per que
             type: "function",
             function: {
               name: "assess_response",
-              description: "Assess the executive's response and formulate your next question",
+              description: "Assess the executive's response using the scoring rubric and formulate your next question",
               parameters: {
                 type: "object",
                 properties: {
                   score: {
                     type: "number",
-                    description: "Score from 0-100 based on response quality",
+                    description: "Overall score 0-100 based on the rubric, weighted by your personality",
+                  },
+                  directness_score: {
+                    type: "number",
+                    description: "0-100: Did they directly answer the question you asked?",
+                  },
+                  data_score: {
+                    type: "number",
+                    description: "0-100: Did they use specific numbers, metrics, or concrete examples?",
+                  },
+                  conciseness_score: {
+                    type: "number",
+                    description: "0-100: Was the response focused and efficient without rambling?",
+                  },
+                  confidence_score: {
+                    type: "number",
+                    description: "0-100: Did they sound credible and authoritative?",
                   },
                   topic: {
                     type: "string",
@@ -369,17 +432,21 @@ Assess this response and prepare your next question. Remember: ONE topic per que
                   },
                   assessment: {
                     type: "string",
-                    description: "Your honest assessment of the response in your voice (2-3 sentences)",
+                    description: "Your honest 2-3 sentence assessment in your voice. Start with what worked, then what didn't.",
+                  },
+                  one_thing_to_fix: {
+                    type: "string",
+                    description: "The SINGLE most important thing they should do differently next time. Be specific and actionable. One sentence.",
                   },
                   strengths: {
                     type: "array",
                     items: { type: "string" },
-                    description: "What they did well",
+                    description: "2-3 specific things they did well",
                   },
                   improvements: {
                     type: "array",
                     items: { type: "string" },
-                    description: "What they should improve",
+                    description: "2-3 specific things they should improve",
                   },
                   next_question_reasoning: {
                     type: "string",
@@ -392,7 +459,18 @@ Assess this response and prepare your next question. Remember: ONE topic per que
                       "Your next question. MUST be under 25 words. Focus on ONE specific thing. Sound natural and conversational.",
                   },
                 },
-                required: ["score", "topic", "assessment", "next_question_reasoning", "nextQuestion"],
+                required: [
+                  "score",
+                  "directness_score",
+                  "data_score",
+                  "conciseness_score",
+                  "confidence_score",
+                  "topic",
+                  "assessment",
+                  "one_thing_to_fix",
+                  "next_question_reasoning",
+                  "nextQuestion",
+                ],
                 additionalProperties: false,
               },
             },
@@ -433,11 +511,13 @@ Assess this response and prepare your next question. Remember: ONE topic per que
 
     console.log("=== AI RESPONSE ===");
     console.log("Score:", result.score);
+    console.log("Sub-scores - Directness:", result.directness_score, "Data:", result.data_score, "Concise:", result.conciseness_score, "Confidence:", result.confidence_score);
     console.log("Topic:", result.topic);
+    console.log("One thing to fix:", result.one_thing_to_fix);
     console.log("Next question:", result.nextQuestion);
     console.log("=== END AI RESPONSE ===");
 
-    // Save response to database with prompts and topic for visibility
+    // Save response to database with prompts and enhanced feedback
     if (sessionId) {
       // Get the session to find user and organization info
       const { data: session } = await supabase.from("practice_sessions").select("user_id").eq("id", sessionId).single();
@@ -514,11 +594,15 @@ Assess this response and prepare your next question. Remember: ONE topic per que
         system_prompt: systemPrompt,
         user_prompt: userPrompt,
         ai_feedback: {
-          completeness: result.score,
-          accuracy: result.score,
-          clarity: result.score,
-          conciseness: result.score,
+          // Enhanced sub-dimension scores
+          directness: result.directness_score,
+          data_usage: result.data_score,
+          conciseness: result.conciseness_score,
+          confidence: result.confidence_score,
+          // Overall assessment
           overall_assessment: result.assessment,
+          one_thing_to_fix: result.one_thing_to_fix,
+          // Lists
           suggestions: result.improvements || [],
           key_points_covered: result.strengths || [],
           missing_points: [],
@@ -531,6 +615,11 @@ Assess this response and prepare your next question. Remember: ONE topic per que
         feedback: {
           score: result.score,
           assessment: result.assessment,
+          one_thing_to_fix: result.one_thing_to_fix,
+          directness_score: result.directness_score,
+          data_score: result.data_score,
+          conciseness_score: result.conciseness_score,
+          confidence_score: result.confidence_score,
           strengths: result.strengths || [],
           improvements: result.improvements || [],
         },

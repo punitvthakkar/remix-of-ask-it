@@ -26,6 +26,11 @@ interface SessionResponse {
   topic: string | null;
   ai_feedback: {
     overall_assessment?: string;
+    one_thing_to_fix?: string;
+    directness?: number;
+    data_usage?: number;
+    conciseness?: number;
+    confidence?: number;
     suggestions?: string[];
     key_points_covered?: string[];
   } | null;
@@ -226,10 +231,10 @@ export function SessionDetailPage() {
                   </div>
                 )}
 
-                {/* Feedback */}
+                {/* Feedback - Enhanced */}
                 {response.score !== null && (
-                  <div className="ml-9 p-3 rounded-lg border bg-card">
-                    <div className="flex items-center justify-between mb-2">
+                  <div className="ml-9 p-4 rounded-lg border bg-card space-y-3">
+                    <div className="flex items-center justify-between">
                       <p className="text-sm font-medium">Feedback</p>
                       <Badge
                         variant={
@@ -243,16 +248,59 @@ export function SessionDetailPage() {
                         Score: {response.score}%
                       </Badge>
                     </div>
+                    
+                    {/* Sub-dimension breakdown */}
+                    {response.ai_feedback?.directness !== undefined && (
+                      <div className="grid grid-cols-4 gap-2 text-xs">
+                        <div className="text-center p-2 bg-muted/50 rounded">
+                          <div className="font-semibold text-base">{response.ai_feedback.directness}</div>
+                          <div className="text-muted-foreground">Direct</div>
+                        </div>
+                        <div className="text-center p-2 bg-muted/50 rounded">
+                          <div className="font-semibold text-base">{response.ai_feedback.data_usage}</div>
+                          <div className="text-muted-foreground">Data</div>
+                        </div>
+                        <div className="text-center p-2 bg-muted/50 rounded">
+                          <div className="font-semibold text-base">{response.ai_feedback.conciseness}</div>
+                          <div className="text-muted-foreground">Concise</div>
+                        </div>
+                        <div className="text-center p-2 bg-muted/50 rounded">
+                          <div className="font-semibold text-base">{response.ai_feedback.confidence}</div>
+                          <div className="text-muted-foreground">Confident</div>
+                        </div>
+                      </div>
+                    )}
+                    
                     {response.ai_feedback?.overall_assessment && (
                       <p className="text-sm text-muted-foreground">
                         {response.ai_feedback.overall_assessment}
                       </p>
                     )}
+                    
+                    {/* Strengths - NOW DISPLAYED */}
+                    {response.ai_feedback?.key_points_covered && response.ai_feedback.key_points_covered.length > 0 && (
+                      <div>
+                        <p className="text-xs font-medium text-green-600 dark:text-green-400 mb-1">✓ What worked:</p>
+                        <ul className="text-xs text-muted-foreground list-disc list-inside">
+                          {response.ai_feedback.key_points_covered.map((s, i) => (
+                            <li key={i}>{s}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    
+                    {/* One Thing To Fix - Prominent */}
+                    {response.ai_feedback?.one_thing_to_fix && (
+                      <div className="p-2 bg-amber-500/10 rounded border border-amber-500/20 text-sm">
+                        <span className="font-medium">💡 Try this: </span>
+                        {response.ai_feedback.one_thing_to_fix}
+                      </div>
+                    )}
+                    
+                    {/* Additional suggestions */}
                     {response.ai_feedback?.suggestions && response.ai_feedback.suggestions.length > 0 && (
-                      <div className="mt-2">
-                        <p className="text-xs font-medium text-muted-foreground mb-1">
-                          Improvements:
-                        </p>
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-1">Other improvements:</p>
                         <ul className="text-xs text-muted-foreground list-disc list-inside">
                           {response.ai_feedback.suggestions.map((s, i) => (
                             <li key={i}>{s}</li>
