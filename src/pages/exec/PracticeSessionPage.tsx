@@ -79,6 +79,7 @@ export function PracticeSessionPage() {
   const [questionCount, setQuestionCount] = useState(0);
   const [showEndDialog, setShowEndDialog] = useState(false);
   const [detectedGender, setDetectedGender] = useState<"male" | "female">("female");
+  const [isGenderDetected, setIsGenderDetected] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Voice mode hook
@@ -154,6 +155,7 @@ export function PracticeSessionPage() {
       } as PersonaWithSampleQuestions;
     },
     enabled: !!personaId,
+    refetchOnWindowFocus: false,
   });
 
   // Detect gender using GPT when persona is loaded
@@ -173,6 +175,8 @@ export function PracticeSessionPage() {
       } catch (error) {
         console.warn("Failed to detect gender, using fallback:", error);
         setDetectedGender("female");
+      } finally {
+        setIsGenderDetected(true);
       }
     };
     
@@ -194,6 +198,7 @@ export function PracticeSessionPage() {
       return data as Question[];
     },
     enabled: !!profile?.organization_id,
+    refetchOnWindowFocus: false,
   });
 
   // Fetch event materials
@@ -210,6 +215,7 @@ export function PracticeSessionPage() {
       return data || [];
     },
     enabled: !!eventId,
+    refetchOnWindowFocus: false,
   });
 
   // Fetch or extract document context (cached with React Query)
@@ -251,6 +257,7 @@ export function PracticeSessionPage() {
     enabled: !!eventMaterials && eventMaterials.length > 0,
     staleTime: Infinity, // Never refetch during session
     gcTime: 1000 * 60 * 30, // Keep in cache for 30 minutes
+    refetchOnWindowFocus: false,
   });
 
   // Generate initial question from AI
@@ -331,12 +338,12 @@ export function PracticeSessionPage() {
     createSession();
   }, [user?.id, personaId, eventId, mode]);
 
-  // Start with initial question after session is created and docs are extracted
+  // Start with initial question after session is created, docs are extracted, and gender is detected
   useEffect(() => {
-    if (persona && sessionId && messages.length === 0 && !isExtractingDocs) {
+    if (persona && sessionId && messages.length === 0 && !isExtractingDocs && isGenderDetected) {
       generateInitialQuestion();
     }
-  }, [persona, sessionId, isExtractingDocs]);
+  }, [persona, sessionId, isExtractingDocs, isGenderDetected]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -569,6 +576,13 @@ export function PracticeSessionPage() {
       }
     };
   }, []);
+
+  // Cleanup TTS on unmount - stop any playing/loading audio when leaving the page
+  useEffect(() => {
+    return () => {
+      stop();
+    };
+  }, [stop]);
 
   const endSession = async () => {
     if (sessionId) {
