@@ -12,6 +12,7 @@ import {
   Volume2,
   VolumeX,
   Headphones,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -691,11 +692,17 @@ export function PracticeSessionPage() {
         </div>
       </div>
 
-      {/* Loading document context indicator */}
+      {/* Contextual loading states */}
       {isExtractingDocs && (
-        <div className="bg-muted/50 p-3 flex items-center justify-center gap-2 text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>Loading document context...</span>
+        <div className="bg-muted/50 p-3 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <FileText className="h-4 w-4 animate-pulse" />
+          <span>Reading investor materials...</span>
+        </div>
+      )}
+      {isLoading && !isExtractingDocs && messages.length === 0 && (
+        <div className="bg-muted/50 p-3 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Sparkles className="h-4 w-4 animate-pulse" />
+          <span>{persona?.name || "Analyst"} is preparing their first question...</span>
         </div>
       )}
 
