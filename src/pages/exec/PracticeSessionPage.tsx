@@ -35,13 +35,22 @@ import { useAuth } from "@/contexts/AuthContext";
 import { parsePersonaTraits } from "@/lib/personaUtils";
 import type { Persona, Question } from "@/types/database";
 
+interface MessageFeedback {
+  score: number;
+  assessment: string;
+  oneThingToFix?: string;
+  subScores?: {
+    directness: number;
+    dataUsage: number;
+    conciseness: number;
+    confidence: number;
+  };
+}
+
 interface Message {
   role: "assistant" | "user";
   content: string;
-  feedback?: {
-    score: number;
-    assessment: string;
-  };
+  feedback?: MessageFeedback;
 }
 
 interface PersonaWithSampleQuestions extends Persona {
@@ -389,7 +398,7 @@ export function PracticeSessionPage() {
 
       const { feedback, nextQuestion, isComplete } = response.data;
 
-      // Add feedback message
+      // Add feedback message with enhanced sub-scores
       setMessages((prev) => [
         ...prev,
         {
@@ -398,6 +407,13 @@ export function PracticeSessionPage() {
           feedback: {
             score: feedback.score,
             assessment: feedback.assessment,
+            oneThingToFix: feedback.one_thing_to_fix,
+            subScores: {
+              directness: feedback.directness_score,
+              dataUsage: feedback.data_score,
+              conciseness: feedback.conciseness_score,
+              confidence: feedback.confidence_score,
+            },
           },
         },
       ]);
@@ -458,7 +474,7 @@ export function PracticeSessionPage() {
 
       const { feedback, nextQuestion, isComplete } = response.data;
 
-      // Add feedback message
+      // Add feedback message with enhanced sub-scores
       setMessages((prev) => [
         ...prev,
         {
@@ -467,6 +483,13 @@ export function PracticeSessionPage() {
           feedback: {
             score: feedback.score,
             assessment: feedback.assessment,
+            oneThingToFix: feedback.one_thing_to_fix,
+            subScores: {
+              directness: feedback.directness_score,
+              dataUsage: feedback.data_score,
+              conciseness: feedback.conciseness_score,
+              confidence: feedback.confidence_score,
+            },
           },
         },
       ]);
@@ -738,18 +761,60 @@ export function PracticeSessionPage() {
             >
               <p>{message.content}</p>
               {message.feedback && (
-                <div className="mt-2 pt-2 border-t border-border/50">
-                  <Badge
-                    variant={
-                      message.feedback.score >= 80
-                        ? "default"
-                        : message.feedback.score >= 60
-                        ? "secondary"
-                        : "destructive"
-                    }
-                  >
-                    Score: {message.feedback.score}%
-                  </Badge>
+                <div className="mt-3 pt-3 border-t border-border/50 space-y-3">
+                  {/* Overall score */}
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Score</span>
+                    <Badge
+                      variant={
+                        message.feedback.score >= 80
+                          ? "default"
+                          : message.feedback.score >= 60
+                          ? "secondary"
+                          : "destructive"
+                      }
+                    >
+                      {message.feedback.score}%
+                    </Badge>
+                  </div>
+                  
+                  {/* Sub-dimension bars */}
+                  {message.feedback.subScores && (
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="w-16 text-muted-foreground">Direct</span>
+                        <Progress value={message.feedback.subScores.directness} className="h-2 flex-1" />
+                        <span className="w-6 text-right">{message.feedback.subScores.directness}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-16 text-muted-foreground">Data</span>
+                        <Progress value={message.feedback.subScores.dataUsage} className="h-2 flex-1" />
+                        <span className="w-6 text-right">{message.feedback.subScores.dataUsage}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-16 text-muted-foreground">Concise</span>
+                        <Progress value={message.feedback.subScores.conciseness} className="h-2 flex-1" />
+                        <span className="w-6 text-right">{message.feedback.subScores.conciseness}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-16 text-muted-foreground">Confident</span>
+                        <Progress value={message.feedback.subScores.confidence} className="h-2 flex-1" />
+                        <span className="w-6 text-right">{message.feedback.subScores.confidence}</span>
+                      </div>
+                    </div>
+                  )}
+                  
+                  {/* One Thing To Fix - prominent callout */}
+                  {message.feedback.oneThingToFix && (
+                    <div className="p-2 bg-amber-500/10 rounded border border-amber-500/20">
+                      <p className="text-xs font-medium text-amber-700 dark:text-amber-300 mb-1">
+                        💡 Try this next time:
+                      </p>
+                      <p className="text-sm">
+                        {message.feedback.oneThingToFix}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
